@@ -9,6 +9,9 @@ public final class SiejaApi {
     public final GuruApiClient guru = new GuruApiClient(client);
     public final KelasApiClient kelas = new KelasApiClient(client);
     public final MapelApiClient mapel = new MapelApiClient(client);
+    public final HariApiClient hari = new HariApiClient(client);
+    public final AmpuMapelApiClient ampuMapel = new AmpuMapelApiClient(client);
+    public final JadwalApiClient jadwal = new JadwalApiClient(client);
 
     private SiejaApi() {
     }
