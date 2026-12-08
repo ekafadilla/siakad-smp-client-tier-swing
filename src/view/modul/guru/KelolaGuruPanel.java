@@ -92,6 +92,7 @@ public class KelolaGuruPanel extends JPanel {
         add(createContent(), BorderLayout.CENTER);
 
         updateCount();
+        loadGuruFromApi();
     }
 
     private void loadGuruFromApi() {

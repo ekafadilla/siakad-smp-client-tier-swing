@@ -20,7 +20,7 @@ public final class ApiClient {
     private final Gson gson = new Gson();
 
     public ApiClient() {
-        this(System.getProperty("sieja.api.url", "http://127.0.0.1"));
+        this(System.getProperty("sieja.api.url", "http://127.0.0.1:8000"));
     }
 
     public ApiClient(String baseUrl) {
