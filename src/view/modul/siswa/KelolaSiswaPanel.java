@@ -21,10 +21,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import api.RealtimeClient;
 import api.SiejaApi;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import view.component.PagerBar;
 import worker.ApiWorker;
 
 import javax.swing.BorderFactory;
@@ -39,6 +41,7 @@ import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
 import javax.swing.RowFilter;
 import javax.swing.SwingConstants;
+import javax.swing.Timer;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableCellRenderer;
@@ -62,7 +65,6 @@ public class KelolaSiswaPanel extends JPanel {
 
     private final DefaultTableModel model;
     private final JTable table;
-    private final TableRowSorter<DefaultTableModel> sorter;
 
     private final JButton editButton;
     private final JButton deleteButton;
@@ -70,6 +72,45 @@ public class KelolaSiswaPanel extends JPanel {
     private final List<Long> rowIds = new ArrayList<>();
     private final List<ClassOption> classOptions = new ArrayList<>();
     private boolean loading = false;
+
+    // Pagination & pencarian di sisi server
+    private static final int PAGE_SIZE = 50;
+    private final PagerBar pager = new PagerBar();
+    private int page = 1;
+    private int totalPages = 1;
+    private int totalData = 0;
+    private String searchText = "";
+    private boolean reloadPending = false;
+
+    private final Timer searchTimer = once(350, e -> { page = 1; loadStudents(); });
+    private final Timer realtimeTimer = once(300, e -> loadStudents());
+    private final RealtimeClient.ChangeListener realtimeListener = (resource, action) -> {
+        if ("kelas".equals(resource)) {
+            loadReferenceClasses();
+        }
+
+        if ("siswa".equals(resource) || "kelas".equals(resource)) {
+            realtimeTimer.restart();
+        }
+    };
+
+    private static Timer once(int delay, java.awt.event.ActionListener listener) {
+        Timer timer = new Timer(delay, listener);
+        timer.setRepeats(false);
+        return timer;
+    }
+
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        RealtimeClient.getInstance().addListener(realtimeListener);
+    }
+
+    @Override
+    public void removeNotify() {
+        RealtimeClient.getInstance().removeListener(realtimeListener);
+        super.removeNotify();
+    }
 
     public KelolaSiswaPanel() {
         setLayout(new BorderLayout(0, 18));
@@ -87,7 +128,6 @@ public class KelolaSiswaPanel extends JPanel {
 
 
         table = new JTable(model);
-        sorter = new TableRowSorter<>(model);
 
         editButton = createButton("Ubah", false);
         deleteButton = createButton("Hapus", false);
@@ -95,6 +135,7 @@ public class KelolaSiswaPanel extends JPanel {
 
         configureTable();
         configureActions();
+        pager.setOnPageChange(p -> { page = p; loadStudents(); });
         loadReferenceClasses();
         loadStudents();
 
@@ -118,7 +159,6 @@ public class KelolaSiswaPanel extends JPanel {
         table.setGridColor(BORDER);
         table.setIntercellSpacing(new Dimension(0, 1));
         table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
-        table.setRowSorter(sorter);
 
         JTableHeader header = table.getTableHeader();
         header.setFont(new Font("Segoe UI", Font.BOLD, 13));
@@ -319,19 +359,8 @@ public class KelolaSiswaPanel extends JPanel {
 
         search.getDocument().addDocumentListener(new DocumentListener() {
             private void filter() {
-                String value = search.getText().trim();
-
-                if (value.isEmpty()) {
-                    sorter.setRowFilter(null);
-                } else {
-                    sorter.setRowFilter(
-                        RowFilter.regexFilter(
-                            "(?i)" + Pattern.quote(value)
-                        )
-                    );
-                }
-
-                updateCount();
+                searchText = search.getText().trim();
+                searchTimer.restart();
             }
 
             @Override
@@ -436,6 +465,7 @@ public class KelolaSiswaPanel extends JPanel {
         instruction.setHorizontalAlignment(SwingConstants.RIGHT);
 
         status.add(countLabel, BorderLayout.WEST);
+        status.add(pager, BorderLayout.CENTER);
         status.add(instruction, BorderLayout.EAST);
 
         return status;
@@ -671,14 +701,45 @@ public class KelolaSiswaPanel extends JPanel {
     }
 
     private void loadStudents() {
-        if (loading) return;
+        if (loading) {
+            reloadPending = true;
+            return;
+        }
+
         loading = true;
+        reloadPending = false;
         setBusy(true);
-        ApiWorker.execute(() -> SiejaApi.getInstance().siswa.getAll(), data -> {
-            model.setRowCount(0);
-            rowIds.clear();
-            if (data != null && data.isJsonArray()) {
-                for (JsonElement item : data.getAsJsonArray()) {
+
+        final int requestedPage = page;
+        final String keyword = searchText;
+
+        ApiWorker.execute(
+            () -> SiejaApi.getInstance().siswa.getPage(requestedPage, PAGE_SIZE, keyword),
+            data -> {
+                if (data == null || !data.isJsonObject()) {
+                    updateCount();
+                    return;
+                }
+
+                JsonObject result = data.getAsJsonObject();
+                totalData = result.has("total") ? result.get("total").getAsInt() : 0;
+                totalPages = Math.max(1,
+                    result.has("total_pages") ? result.get("total_pages").getAsInt() : 1);
+
+                if (requestedPage > totalPages) {
+                    // Halaman sudah tidak ada (mis. data terakhir dihapus): muat halaman terakhir.
+                    page = totalPages;
+                    reloadPending = true;
+                    return;
+                }
+
+                model.setRowCount(0);
+                rowIds.clear();
+
+                JsonArray items = result.has("items") && result.get("items").isJsonArray()
+                    ? result.getAsJsonArray("items") : new JsonArray();
+
+                for (JsonElement item : items) {
                     if (!item.isJsonObject()) continue;
                     JsonObject obj = item.getAsJsonObject();
                     long id = obj.has("id_siswa") && !obj.get("id_siswa").isJsonNull() ? obj.get("id_siswa").getAsLong() : -1;
@@ -687,9 +748,19 @@ public class KelolaSiswaPanel extends JPanel {
                     model.addRow(new Object[]{jsonString(obj, "nisn", ""), jsonString(obj, "nama", ""),
                         jsonString(obj, "jenis_kelamin", ""), jsonString(obj, "nama_kelas", "")});
                 }
+
+                updateCount();
+            },
+            error -> showError("Gagal memuat data siswa", error),
+            () -> {
+                loading = false;
+                setBusy(false);
+
+                if (reloadPending) {
+                    loadStudents();
+                }
             }
-            updateCount();
-        }, error -> showError("Gagal memuat data siswa", error), () -> { loading = false; setBusy(false); });
+        );
     }
 
     private static String jsonString(JsonObject obj, String key, String fallback) {
@@ -700,6 +771,7 @@ public class KelolaSiswaPanel extends JPanel {
         editButton.setEnabled(!busy && table.getSelectedRow() >= 0);
         deleteButton.setEnabled(!busy && table.getSelectedRow() >= 0);
         table.setEnabled(!busy);
+        pager.setBusy(busy);
     }
 
     private void showError(String title, Throwable error) {
@@ -715,11 +787,14 @@ public class KelolaSiswaPanel extends JPanel {
     }
 
     private void updateCount() {
-        int visible = sorter.getViewRowCount();
-        int total = model.getRowCount();
+        pager.update(page, totalPages);
+
+        String total = String.format("%,d", totalData).replace(',', '.');
+        String suffix = searchText.isEmpty() ? "" : " (hasil pencarian)";
 
         countLabel.setText(
-            "Menampilkan " + visible + " dari " + total + " data siswa"
+            "Menampilkan " + model.getRowCount() + " dari " + total
+                + " data siswa" + suffix
         );
     }
 

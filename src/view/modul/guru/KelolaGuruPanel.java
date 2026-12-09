@@ -12,7 +12,9 @@ import java.util.regex.Pattern;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
+import api.RealtimeClient;
 import api.SiejaApi;
+import view.component.PagerBar;
 import worker.ApiWorker;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -51,9 +53,43 @@ public class KelolaGuruPanel extends JPanel {
 
     private final DefaultTableModel model;
     private final JTable table;
-    private final TableRowSorter<DefaultTableModel> sorter;
     private final List<Long> guruIds = new ArrayList<>();
     private boolean apiBusy = false;
+
+    // Pagination & pencarian di sisi server
+    private static final int PAGE_SIZE = 50;
+    private final PagerBar pager = new PagerBar();
+    private int page = 1;
+    private int totalPages = 1;
+    private int totalData = 0;
+    private String searchText = "";
+    private boolean reloadPending = false;
+
+    private final javax.swing.Timer searchTimer = once(350, e -> { page = 1; loadGuruFromApi(); });
+    private final javax.swing.Timer realtimeTimer = once(300, e -> loadGuruFromApi());
+    private final RealtimeClient.ChangeListener realtimeListener = (resource, action) -> {
+        if ("guru".equals(resource)) {
+            realtimeTimer.restart();
+        }
+    };
+
+    private static javax.swing.Timer once(int delay, java.awt.event.ActionListener listener) {
+        javax.swing.Timer timer = new javax.swing.Timer(delay, listener);
+        timer.setRepeats(false);
+        return timer;
+    }
+
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        RealtimeClient.getInstance().addListener(realtimeListener);
+    }
+
+    @Override
+    public void removeNotify() {
+        RealtimeClient.getInstance().removeListener(realtimeListener);
+        super.removeNotify();
+    }
 
     private final JButton editButton;
     private final JButton deleteButton;
@@ -76,7 +112,6 @@ public class KelolaGuruPanel extends JPanel {
 
 
         table = new JTable(model);
-        sorter = new TableRowSorter<>(model);
 
         editButton = createButton("Ubah", false);
         deleteButton = createButton("Hapus", false);
@@ -91,30 +126,70 @@ public class KelolaGuruPanel extends JPanel {
         add(createHeading(), BorderLayout.NORTH);
         add(createContent(), BorderLayout.CENTER);
 
+        pager.setOnPageChange(p -> { page = p; loadGuruFromApi(); });
         updateCount();
         loadGuruFromApi();
     }
 
     private void loadGuruFromApi() {
-        if (apiBusy) return;
+        if (apiBusy) {
+            reloadPending = true;
+            return;
+        }
+
         apiBusy = true;
-        ApiWorker.execute(() -> SiejaApi.getInstance().guru.getAll(), data -> {
-            apiBusy = false; model.setRowCount(0); guruIds.clear();
-            if (data != null && data.isJsonArray()) {
-                for (JsonElement el : data.getAsJsonArray()) {
-                    JsonObject o = el.getAsJsonObject();
-                    guruIds.add(o.has("id_guru") ? o.get("id_guru").getAsLong() : -1L);
-                    model.addRow(new Object[]{
-                        value(o,"nip"), value(o,"nama"), value(o,"jenis_kelamin")
-                    });
+        reloadPending = false;
+        pager.setBusy(true);
+
+        final int requestedPage = page;
+        final String keyword = searchText;
+
+        ApiWorker.execute(
+            () -> SiejaApi.getInstance().guru.getPage(requestedPage, PAGE_SIZE, keyword),
+            data -> {
+                if (data == null || !data.isJsonObject()) {
+                    updateCount();
+                    return;
+                }
+
+                JsonObject result = data.getAsJsonObject();
+                totalData = result.has("total") ? result.get("total").getAsInt() : 0;
+                totalPages = Math.max(1,
+                    result.has("total_pages") ? result.get("total_pages").getAsInt() : 1);
+
+                if (requestedPage > totalPages) {
+                    // Halaman sudah tidak ada (mis. data terakhir dihapus): muat halaman terakhir.
+                    page = totalPages;
+                    reloadPending = true;
+                    return;
+                }
+
+                model.setRowCount(0);
+                guruIds.clear();
+
+                if (result.has("items") && result.get("items").isJsonArray()) {
+                    for (JsonElement el : result.getAsJsonArray("items")) {
+                        JsonObject o = el.getAsJsonObject();
+                        guruIds.add(o.has("id_guru") ? o.get("id_guru").getAsLong() : -1L);
+                        model.addRow(new Object[]{
+                            value(o, "nip"), value(o, "nama"), value(o, "jenis_kelamin")
+                        });
+                    }
+                }
+
+                updateCount();
+            },
+            error -> JOptionPane.showMessageDialog(this, error.getMessage(),
+                "Gagal memuat data guru", JOptionPane.ERROR_MESSAGE),
+            () -> {
+                apiBusy = false;
+                pager.setBusy(false);
+
+                if (reloadPending) {
+                    loadGuruFromApi();
                 }
             }
-            updateCount();
-        }, error -> {
-            apiBusy = false;
-            JOptionPane.showMessageDialog(this, error.getMessage(),
-                "Gagal memuat data guru", JOptionPane.ERROR_MESSAGE);
-        });
+        );
     }
 
     private String value(JsonObject o, String key) {
@@ -135,7 +210,6 @@ public class KelolaGuruPanel extends JPanel {
         table.setGridColor(BORDER);
         table.setIntercellSpacing(new Dimension(0, 1));
         table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
-        table.setRowSorter(sorter);
 
         JTableHeader header = table.getTableHeader();
         header.setFont(new Font("Segoe UI", Font.BOLD, 13));
@@ -320,19 +394,8 @@ public class KelolaGuruPanel extends JPanel {
 
         search.getDocument().addDocumentListener(new DocumentListener() {
             private void filter() {
-                String value = search.getText().trim();
-
-                if (value.isEmpty()) {
-                    sorter.setRowFilter(null);
-                } else {
-                    sorter.setRowFilter(
-                        RowFilter.regexFilter(
-                            "(?i)" + Pattern.quote(value)
-                        )
-                    );
-                }
-
-                updateCount();
+                searchText = search.getText().trim();
+                searchTimer.restart();
             }
 
             @Override
@@ -433,6 +496,7 @@ public class KelolaGuruPanel extends JPanel {
         instructionLabel.setForeground(MUTED);
 
         status.add(countLabel, BorderLayout.WEST);
+        status.add(pager, BorderLayout.CENTER);
         status.add(instructionLabel, BorderLayout.EAST);
 
         return status;
@@ -697,11 +761,14 @@ public class KelolaGuruPanel extends JPanel {
     }
 
     private void updateCount() {
-        int visible = sorter.getViewRowCount();
-        int total = model.getRowCount();
+        pager.update(page, totalPages);
+
+        String total = String.format("%,d", totalData).replace(',', '.');
+        String suffix = searchText.isEmpty() ? "" : " (hasil pencarian)";
 
         countLabel.setText(
-            "Menampilkan " + visible + " dari " + total + " data"
+            "Menampilkan " + model.getRowCount() + " dari " + total
+                + " data" + suffix
         );
     }
 

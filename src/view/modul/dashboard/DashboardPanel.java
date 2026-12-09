@@ -7,7 +7,16 @@ import java.awt.event.ComponentEvent;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 
+import java.util.LinkedHashSet;
+import java.util.Set;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+
+import api.RealtimeClient;
+import api.SiejaApi;
 import view.SIEJAIcon;
+import worker.ApiWorker;
 
 public class DashboardPanel extends JPanel implements Scrollable {
 
@@ -20,6 +29,37 @@ public class DashboardPanel extends JPanel implements Scrollable {
     private final JPanel statistics = new JPanel(new GridBagLayout());
 
     private final JPanel[] cards = new JPanel[4];
+    private final JLabel[] valueLabels = new JLabel[4];
+    private final JLabel[] detailLabels = new JLabel[4];
+    private final JLabel statusLabel = new JLabel(" ");
+    private boolean loading = false;
+    private boolean reloadPending = false;
+
+    private final javax.swing.Timer realtimeTimer = createRealtimeTimer();
+    private final RealtimeClient.ChangeListener realtimeListener = (resource, action) -> {
+        if ("siswa".equals(resource) || "guru".equals(resource)
+            || "kelas".equals(resource) || "mapel".equals(resource)) {
+            realtimeTimer.restart();
+        }
+    };
+
+    private javax.swing.Timer createRealtimeTimer() {
+        javax.swing.Timer timer = new javax.swing.Timer(300, e -> loadStatistics());
+        timer.setRepeats(false);
+        return timer;
+    }
+
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        RealtimeClient.getInstance().addListener(realtimeListener);
+    }
+
+    @Override
+    public void removeNotify() {
+        RealtimeClient.getInstance().removeListener(realtimeListener);
+        super.removeNotify();
+    }
 
     private int currentColumns = 4;
 
@@ -34,28 +74,43 @@ public class DashboardPanel extends JPanel implements Scrollable {
         statistics.setMinimumSize(new Dimension(0, 130));
 
         cards[0] = createCard(
-            "Jumlah Siswa", "432",
-            "Siswa aktif terdaftar", "users"
+            "Jumlah Siswa", "...",
+            "Memuat data...", "users"
         );
 
         cards[1] = createCard(
-            "Jumlah Guru", "28",
-            "Pendidik aktif", "teacher"
+            "Jumlah Guru", "...",
+            "Memuat data...", "teacher"
         );
 
         cards[2] = createCard(
-            "Jumlah Kelas", "12",
-            "Rombel VII, VIII, IX", "classroom"
+            "Jumlah Kelas", "...",
+            "Memuat data...", "classroom"
         );
 
         cards[3] = createCard(
-            "Mata Pelajaran", "11",
-            "Kurikulum SMP", "book"
+            "Mata Pelajaran", "...",
+            "Memuat data...", "book"
         );
+
+        for (int i = 0; i < cards.length; i++) {
+            valueLabels[i] = (JLabel) cards[i].getClientProperty("valueLabel");
+            detailLabels[i] = (JLabel) cards[i].getClientProperty("detailLabel");
+        }
 
         rebuildStatistics();
 
-        add(statistics, BorderLayout.CENTER);
+        statusLabel.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        statusLabel.setForeground(new Color(190, 57, 57));
+        statusLabel.setBorder(new EmptyBorder(0, 8, 0, 0));
+
+        JPanel center = new JPanel(new BorderLayout());
+        center.setOpaque(false);
+        center.add(statusLabel, BorderLayout.NORTH);
+        center.add(statistics, BorderLayout.CENTER);
+        add(center, BorderLayout.CENTER);
+
+        loadStatistics();
 
         statistics.addComponentListener(new ComponentAdapter() {
             @Override
@@ -70,6 +125,74 @@ public class DashboardPanel extends JPanel implements Scrollable {
                 updateColumns();
             }
         });
+    }
+
+    /** Memuat data statistik sungguhan dari Application Tier (database). */
+    private void loadStatistics() {
+        if (loading) {
+            reloadPending = true;
+            return;
+        }
+
+        loading = true;
+        reloadPending = false;
+        statusLabel.setText(" ");
+
+        ApiWorker.execute(
+            () -> SiejaApi.getInstance().client.get("/api/statistik"),
+            data -> {
+                loading = false;
+
+                JsonObject o = data.getAsJsonObject();
+
+                setCard(0, numberOf(o, "siswa"), "Siswa terdaftar");
+                setCard(1, numberOf(o, "guru"), "Pendidik terdaftar");
+                setCard(2, numberOf(o, "kelas"), levelsOf(o));
+                setCard(3, numberOf(o, "mapel"), "Mata pelajaran terdaftar");
+
+                if (reloadPending) {
+                    loadStatistics();
+                }
+            },
+            error -> {
+                loading = false;
+
+                for (int i = 0; i < cards.length; i++) {
+                    setCard(i, "-", "Data tidak tersedia");
+                }
+
+                statusLabel.setText(
+                    "Gagal memuat statistik: " + error.getMessage()
+                );
+            }
+        );
+    }
+
+    private void setCard(int index, String value, String description) {
+        valueLabels[index].setText(value);
+        detailLabels[index].setText(description);
+    }
+
+    private String numberOf(JsonObject o, String key) {
+        return o.has(key) && !o.get(key).isJsonNull()
+            ? String.format("%,d", o.get(key).getAsLong()).replace(',', '.')
+            : "0";
+    }
+
+    private String levelsOf(JsonObject o) {
+        if (!o.has("tingkat") || !o.get("tingkat").isJsonArray()) {
+            return "Rombongan belajar";
+        }
+
+        Set<String> levels = new LinkedHashSet<>();
+
+        for (JsonElement el : o.getAsJsonArray("tingkat")) {
+            levels.add(el.getAsString());
+        }
+
+        return levels.isEmpty()
+            ? "Rombongan belajar"
+            : "Rombel " + String.join(", ", levels);
     }
 
     private void updateColumns() {
@@ -236,6 +359,9 @@ public class DashboardPanel extends JPanel implements Scrollable {
 
         card.add(top, BorderLayout.NORTH);
         card.add(center, BorderLayout.CENTER);
+
+        card.putClientProperty("valueLabel", number);
+        card.putClientProperty("detailLabel", detail);
 
         return card;
     }

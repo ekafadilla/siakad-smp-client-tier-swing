@@ -2,6 +2,7 @@ import com.formdev.flatlaf.FlatLightLaf;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.JOptionPane;
+import api.RealtimeClient;
 import view.FrameUtama;
 
 public class SIEJAApp {
@@ -12,6 +13,7 @@ public class SIEJAApp {
                 UIManager.put("Component.focusWidth", 1);
                 UIManager.put("Button.arc", 10);
                 UIManager.put("Component.arc", 10);
+                RealtimeClient.getInstance().start();
                 FrameUtama frame = new FrameUtama();
                 frame.setVisible(true);
             } catch (Exception e) {

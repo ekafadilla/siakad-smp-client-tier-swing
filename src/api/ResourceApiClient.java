@@ -1,6 +1,7 @@
 package api;
 
 import com.google.gson.JsonElement;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 public class ResourceApiClient {
@@ -12,6 +13,14 @@ public class ResourceApiClient {
         this.endpoint = endpoint;
     }
     public JsonElement getAll() { return api.get(endpoint); }
+    /** Mengambil satu halaman data: {items, total, page, limit, total_pages}. */
+    public JsonElement getPage(int page, int limit, String search) {
+        Map<String, Object> query = new LinkedHashMap<>();
+        query.put("page", page);
+        query.put("limit", limit);
+        query.put("q", search);
+        return api.get(endpoint, query);
+    }
     public JsonElement getById(long id) { return api.get(endpoint + "/show?id=" + id); }
     public JsonElement create(Map<String, Object> payload) { return api.post(endpoint, payload); }
     public JsonElement update(long id, Map<String, Object> payload) {
