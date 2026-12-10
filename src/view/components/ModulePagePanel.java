@@ -71,6 +71,14 @@ public class ModulePagePanel extends JPanel {
     private final PagerBar pagerBar;
     private RowFilter<DefaultTableModel, Integer> searchFilter;
     private String selectedLevel = "";
+
+    // Filter khusus Ampu Mata Pelajaran
+    private final JComboBox<String> guruFilter = new JComboBox<>();
+    private final JComboBox<String> mapelFilter = new JComboBox<>();
+    private String selectedGuruName = "";
+    private String selectedMapelName = "";
+    private boolean updatingAmpuFilters = false;
+
     private int currentPage = 1;
     private static final int PAGE_SIZE = 50;
 
@@ -153,7 +161,7 @@ public class ModulePagePanel extends JPanel {
                 setForeground(Color.WHITE);
                 setBackground(HEADER);
                 setBorder(BorderFactory.createEmptyBorder(0, 14, 0, 10));
-                setHorizontalAlignment(SwingConstants.LEFT);
+                setHorizontalAlignment(SwingConstants.CENTER);
                 return this;
             }
         });
@@ -188,6 +196,12 @@ public class ModulePagePanel extends JPanel {
         for (int i = 0; i < table.getColumnCount(); i++) {
             table.getColumnModel().getColumn(i).setCellRenderer(cellRenderer);
             table.getColumnModel().getColumn(i).setPreferredWidth(160);
+        }
+
+        if (isAmpuMapelForm() && table.getColumnCount() == 2) {
+            table.getColumnModel().getColumn(0).setPreferredWidth(350);
+            table.getColumnModel().getColumn(1).setPreferredWidth(350);
+            table.setAutoResizeMode(JTable.AUTO_RESIZE_ALL_COLUMNS);
         }
 
         sorter = new TableRowSorter<>(tableModel);
@@ -380,6 +394,47 @@ public class ModulePagePanel extends JPanel {
             searchWrapper.add(levelFilter);
         }
 
+        if (isAmpuMapelForm()) {
+            guruFilter.addItem("Semua Guru");
+            mapelFilter.addItem("Semua Mata Pelajaran");
+
+            guruFilter.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+            mapelFilter.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+
+            guruFilter.setPreferredSize(new Dimension(155, 36));
+            mapelFilter.setPreferredSize(new Dimension(185, 36));
+
+            guruFilter.setFocusable(false);
+            mapelFilter.setFocusable(false);
+
+            guruFilter.addActionListener(e -> {
+                if (updatingAmpuFilters) return;
+
+                String selected = (String) guruFilter.getSelectedItem();
+                selectedGuruName =
+                    selected == null || "Semua Guru".equals(selected)
+                        ? "" : selected;
+
+                currentPage = 1;
+                refreshPagination();
+            });
+
+            mapelFilter.addActionListener(e -> {
+                if (updatingAmpuFilters) return;
+
+                String selected = (String) mapelFilter.getSelectedItem();
+                selectedMapelName =
+                    selected == null || "Semua Mata Pelajaran".equals(selected)
+                        ? "" : selected;
+
+                currentPage = 1;
+                refreshPagination();
+            });
+
+            searchWrapper.add(guruFilter);
+            searchWrapper.add(mapelFilter);
+        }
+
         searchWrapper.add(search);
 
         toolbar.add(actions, BorderLayout.WEST);
@@ -479,6 +534,19 @@ public class ModulePagePanel extends JPanel {
                 ) {
                     boolean matchesSearch =
                         searchFilter == null || searchFilter.include(entry);
+
+                    if (isAmpuMapelForm()) {
+                        String namaGuru = String.valueOf(entry.getValue(0)).trim();
+                        String namaMapel = String.valueOf(entry.getValue(1)).trim();
+
+                        boolean matchesGuru = selectedGuruName.isEmpty()
+                            || selectedGuruName.equalsIgnoreCase(namaGuru);
+
+                        boolean matchesMapel = selectedMapelName.isEmpty()
+                            || selectedMapelName.equalsIgnoreCase(namaMapel);
+
+                        return matchesSearch && matchesGuru && matchesMapel;
+                    }
 
                     if (!isKelasForm()) {
                         return matchesSearch;
@@ -631,6 +699,11 @@ public class ModulePagePanel extends JPanel {
                     tableModel.addRow(row);
                 }
             }
+
+            if (isAmpuMapelForm()) {
+                refreshAmpuFilterOptions();
+            }
+
             if (paginationEnabled) {
                 currentPage = 1;
                 refreshPagination();
@@ -645,6 +718,55 @@ public class ModulePagePanel extends JPanel {
 
     private boolean isKelasForm() {
         return "/api/kelas".equals(endpoint) && "Kelola Kelas".equals(title);
+    }
+
+    private boolean isAmpuMapelForm() {
+        return "/api/ampu-mapel".equals(endpoint)
+            && "Ampu Mata Pelajaran".equals(title);
+    }
+
+    private void refreshAmpuFilterOptions() {
+        if (!isAmpuMapelForm()) return;
+
+        updatingAmpuFilters = true;
+
+        String oldGuru = selectedGuruName;
+        String oldMapel = selectedMapelName;
+
+        java.util.Set<String> daftarGuru = new java.util.TreeSet<>(
+            String.CASE_INSENSITIVE_ORDER
+        );
+        java.util.Set<String> daftarMapel = new java.util.TreeSet<>(
+            String.CASE_INSENSITIVE_ORDER
+        );
+
+        for (JsonObject record : records) {
+            if (record.has("nama_guru") && !record.get("nama_guru").isJsonNull()) {
+                String nama = record.get("nama_guru").getAsString().trim();
+                if (!nama.isEmpty()) daftarGuru.add(nama);
+            }
+
+            if (record.has("nama_mapel") && !record.get("nama_mapel").isJsonNull()) {
+                String nama = record.get("nama_mapel").getAsString().trim();
+                if (!nama.isEmpty()) daftarMapel.add(nama);
+            }
+        }
+
+        guruFilter.removeAllItems();
+        guruFilter.addItem("Semua Guru");
+        for (String nama : daftarGuru) guruFilter.addItem(nama);
+
+        mapelFilter.removeAllItems();
+        mapelFilter.addItem("Semua Mata Pelajaran");
+        for (String nama : daftarMapel) mapelFilter.addItem(nama);
+
+        if (!oldGuru.isEmpty()) guruFilter.setSelectedItem(oldGuru);
+        if (!oldMapel.isEmpty()) mapelFilter.setSelectedItem(oldMapel);
+
+        selectedGuruName = oldGuru;
+        selectedMapelName = oldMapel;
+
+        updatingAmpuFilters = false;
     }
 
     private void showForm(boolean edit) {
