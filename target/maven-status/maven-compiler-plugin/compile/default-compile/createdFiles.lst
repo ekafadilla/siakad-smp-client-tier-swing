@@ -1,5 +1,6 @@
 api\JadwalApiClient.class
 controller\JadwalController.class
+view\components\ModulePagePanel$8.class
 worker\guru\LoadGuruWorker.class
 api\SiswaApiClient.class
 view\modul\guru\KelolaGuruPanel$7.class
@@ -44,6 +45,7 @@ view\modul\siswa\KelolaSiswaPanel.class
 view\modul\laporan\jadwal\LaporanJadwalPanel.class
 view\modul\siswa\KelolaSiswaPanel$4.class
 worker\guru\UpdateGuruWorker.class
+view\components\ModulePagePanel$GuruOption.class
 view\tablemodel\GuruTableModel.class
 view\modul\siswa\KelolaSiswaPanel$HintTextField.class
 view\modul\akademik\jadwal\KelolaJadwalPanel$DataBundle.class
@@ -88,6 +90,7 @@ worker\kelas\DeleteKelasWorker.class
 api\ApiClient.class
 model\MenuItem.class
 controller\KelasController.class
+view\components\ModulePagePanel$7.class
 view\menu\HamburgerButton.class
 worker\hari\DeleteHariWorker.class
 view\modul\siswa\KelolaSiswaPanel$3.class

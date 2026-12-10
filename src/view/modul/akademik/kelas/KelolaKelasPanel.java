@@ -7,12 +7,14 @@ public class KelolaKelasPanel extends ModulePagePanel {
         super(
             "Kelola Kelas",
             "Mengelola rombongan belajar dan wali kelas.",
-            new String[]{"Nama Kelas","Tingkat","Wali Kelas"},
+            new String[]{"Nama Kelas", "Tingkat", "Wali Kelas"},
             false,
             "/api/kelas",
             "id_kelas",
-            new String[]{"nama","tingkat","wali_kelas"},
-            null
+            new String[]{"nama", "tingkat", "nama_wali_kelas"},
+            new String[]{"nama", "tingkat", "wali_kelas"},
+            null,
+            true
         );
     }
 }

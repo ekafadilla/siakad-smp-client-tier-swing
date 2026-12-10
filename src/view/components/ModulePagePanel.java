@@ -6,6 +6,9 @@ import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.event.ActionListener;
+import java.util.HashSet;
+import java.util.Set;
+import view.component.PagerBar;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -64,6 +67,12 @@ public class ModulePagePanel extends JPanel {
     private final String reportEndpoint;
     private final List<JsonObject> records = new ArrayList<>();
     private boolean busy = false;
+    private final boolean paginationEnabled;
+    private final PagerBar pagerBar;
+    private RowFilter<DefaultTableModel, Integer> searchFilter;
+    private String selectedLevel = "";
+    private int currentPage = 1;
+    private static final int PAGE_SIZE = 50;
 
     public ModulePagePanel(String title, String description,
                            String[] columns, boolean reportMode) {
@@ -79,6 +88,14 @@ public class ModulePagePanel extends JPanel {
     public ModulePagePanel(String title, String description, String[] columns,
                            boolean reportMode, String endpoint, String idField,
                            String[] fieldKeys, String[] editKeys, String reportEndpoint) {
+        this(title, description, columns, reportMode, endpoint, idField,
+             fieldKeys, editKeys, reportEndpoint, false);
+    }
+
+    public ModulePagePanel(String title, String description, String[] columns,
+                           boolean reportMode, String endpoint, String idField,
+                           String[] fieldKeys, String[] editKeys, String reportEndpoint,
+                           boolean paginationEnabled) {
         this.title = title;
         this.reportMode = reportMode;
         this.endpoint = endpoint;
@@ -86,6 +103,8 @@ public class ModulePagePanel extends JPanel {
         this.fieldKeys = fieldKeys == null ? new String[0] : fieldKeys.clone();
         this.editKeys = editKeys == null ? new String[0] : editKeys.clone();
         this.reportEndpoint = reportEndpoint;
+        this.paginationEnabled = paginationEnabled;
+        this.pagerBar = paginationEnabled ? new PagerBar() : null;
         setLayout(new BorderLayout(0, 18));
         setBackground(Color.WHITE);
         setBorder(BorderFactory.createEmptyBorder(24, 24, 24, 24));
@@ -111,7 +130,7 @@ public class ModulePagePanel extends JPanel {
         table.setShowHorizontalLines(true);
         table.setGridColor(BORDER);
         table.setIntercellSpacing(new Dimension(0, 1));
-        table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+        table.setAutoResizeMode(paginationEnabled ? JTable.AUTO_RESIZE_ALL_COLUMNS : JTable.AUTO_RESIZE_OFF);
 
         javax.swing.table.JTableHeader header = table.getTableHeader();
         header.setFont(new Font("Segoe UI", Font.BOLD, 13));
@@ -150,6 +169,9 @@ public class ModulePagePanel extends JPanel {
                         t, value, selected, focus, row, column
                     );
                     setFont(new Font("Segoe UI", Font.PLAIN, 13));
+                    if (paginationEnabled) {
+                        setHorizontalAlignment(SwingConstants.CENTER);
+                    }
                     setBorder(BorderFactory.createEmptyBorder(0, 13, 0, 13));
 
                     if (selected) {
@@ -184,7 +206,21 @@ public class ModulePagePanel extends JPanel {
         status.setFont(new Font("Segoe UI", Font.PLAIN, 11));
         status.setForeground(MUTED);
         status.setBorder(BorderFactory.createEmptyBorder(2, 1, 0, 0));
-        body.add(status, BorderLayout.SOUTH);
+        if (paginationEnabled) {
+            JPanel footer = new JPanel(new BorderLayout(0, 6));
+            footer.setOpaque(false);
+            footer.add(pagerBar, BorderLayout.NORTH);
+            footer.add(status, BorderLayout.SOUTH);
+            body.add(footer, BorderLayout.SOUTH);
+
+            pagerBar.setOnPageChange(page -> {
+                currentPage = page;
+                refreshPagination();
+            });
+        } else {
+            body.add(status, BorderLayout.SOUTH);
+        }
+
         add(body, BorderLayout.CENTER);
         if (endpoint != null || reportEndpoint != null) {
             javax.swing.SwingUtilities.invokeLater(this::loadData);
@@ -285,13 +321,18 @@ public class ModulePagePanel extends JPanel {
             private void applyFilter() {
                 String value = search.getText().trim();
 
-                sorter.setRowFilter(
-                    value.isEmpty()
-                        ? null
-                        : RowFilter.regexFilter(
-                            "(?i)" + java.util.regex.Pattern.quote(value)
-                        )
-                );
+                searchFilter = value.isEmpty()
+                    ? null
+                    : RowFilter.regexFilter(
+                        "(?i)" + java.util.regex.Pattern.quote(value)
+                    );
+
+                if (paginationEnabled) {
+                    currentPage = 1;
+                    refreshPagination();
+                } else {
+                    sorter.setRowFilter(searchFilter);
+                }
 
                 status.setText(
                     value.isEmpty()
@@ -316,9 +357,30 @@ public class ModulePagePanel extends JPanel {
             }
         });
 
-        JPanel searchWrapper = new JPanel(new BorderLayout());
+        JPanel searchWrapper = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         searchWrapper.setOpaque(false);
-        searchWrapper.add(search, BorderLayout.CENTER);
+
+        if (paginationEnabled) {
+            javax.swing.JComboBox<String> levelFilter =
+                new javax.swing.JComboBox<>(
+                    new String[]{"Semua Tingkat", "VII", "VIII", "IX"}
+                );
+
+            levelFilter.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+            levelFilter.setPreferredSize(new Dimension(145, 36));
+            levelFilter.setFocusable(false);
+
+            levelFilter.addActionListener(e -> {
+                String selected = (String) levelFilter.getSelectedItem();
+                selectedLevel = "Semua Tingkat".equals(selected) ? "" : selected;
+                currentPage = 1;
+                refreshPagination();
+            });
+
+            searchWrapper.add(levelFilter);
+        }
+
+        searchWrapper.add(search);
 
         toolbar.add(actions, BorderLayout.WEST);
         toolbar.add(searchWrapper, BorderLayout.EAST);
@@ -405,6 +467,57 @@ public class ModulePagePanel extends JPanel {
         return toolbar;
     }
 
+    private void refreshPagination() {
+        if (!paginationEnabled || pagerBar == null) return;
+
+        // Gabungkan pencarian teks dan filter tingkat kelas.
+        RowFilter<DefaultTableModel, Integer> combinedFilter =
+            new RowFilter<DefaultTableModel, Integer>() {
+                @Override
+                public boolean include(
+                    Entry<? extends DefaultTableModel, ? extends Integer> entry
+                ) {
+                    boolean matchesSearch =
+                        searchFilter == null || searchFilter.include(entry);
+
+                    String level = String.valueOf(entry.getValue(1)).trim();
+                    boolean matchesLevel =
+                        selectedLevel.isEmpty()
+                            || selectedLevel.equalsIgnoreCase(level);
+
+                    return matchesSearch && matchesLevel;
+                }
+            };
+
+        // Hitung jumlah data setelah seluruh filter diterapkan.
+        sorter.setRowFilter(combinedFilter);
+
+        int totalRows = sorter.getViewRowCount();
+        int totalPages = Math.max(1, (int) Math.ceil(totalRows / (double) PAGE_SIZE));
+
+        currentPage = Math.max(1, Math.min(currentPage, totalPages));
+
+        int start = (currentPage - 1) * PAGE_SIZE;
+        int end = Math.min(start + PAGE_SIZE, totalRows);
+
+        Set<Integer> pageRows = new HashSet<>();
+
+        for (int viewRow = start; viewRow < end; viewRow++) {
+            pageRows.add(sorter.convertRowIndexToModel(viewRow));
+        }
+
+        // Gabungkan filter pencarian dengan batas baris halaman.
+        sorter.setRowFilter(new RowFilter<DefaultTableModel, Integer>() {
+            @Override
+            public boolean include(Entry<? extends DefaultTableModel, ? extends Integer> entry) {
+                return pageRows.contains(entry.getIdentifier())
+                    && combinedFilter.include(entry);
+            }
+        });
+
+        pagerBar.update(currentPage, totalPages);
+        pagerBar.setBusy(busy);
+    }
     private JButton createButton(
         String text,
         ActionListener action,
@@ -514,6 +627,10 @@ public class ModulePagePanel extends JPanel {
                     tableModel.addRow(row);
                 }
             }
+            if (paginationEnabled) {
+                currentPage = 1;
+                refreshPagination();
+            }
             setStatus("Berhasil memuat " + records.size() + " data dari Application Tier.");
         }, error -> {
             busy = false;
@@ -522,48 +639,210 @@ public class ModulePagePanel extends JPanel {
         });
     }
 
-    private void showForm(boolean edit) {
-        if (endpoint == null || editKeys.length == 0) return;
-        int selected = table.getSelectedRow();
-        if (edit && selected < 0) {
-            JOptionPane.showMessageDialog(this, "Pilih data yang ingin diubah terlebih dahulu.");
-            return;
-        }
-        JsonObject current = edit ? records.get(table.convertRowIndexToModel(selected)) : new JsonObject();
-        JPanel form = new JPanel(new java.awt.GridLayout(editKeys.length, 2, 8, 8));
-        JTextField[] inputs = new JTextField[editKeys.length];
-        for (int i=0; i<editKeys.length; i++) {
-            String key = editKeys[i];
-            form.add(new JLabel(labelFor(key)));
-            inputs[i] = new JTextField(current.has(key) && !current.get(key).isJsonNull() ? current.get(key).getAsString() : "", 18);
-            form.add(inputs[i]);
-        }
-        int result = JOptionPane.showConfirmDialog(this, form, edit ? "Ubah " + title : "Tambah " + title,
-            JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
-        if (result != JOptionPane.OK_OPTION) return;
-        Map<String,Object> payload = new LinkedHashMap<>();
-        for (int i=0; i<editKeys.length; i++) {
-            String key = editKeys[i];
-            String value = inputs[i].getText().trim();
-            if (value.isEmpty()) { payload.put(key, null); continue; }
-            if (key.startsWith("id_") || key.equals("wali_kelas")) {
-                try { payload.put(key, Long.parseLong(value)); }
-                catch (NumberFormatException ex) { JOptionPane.showMessageDialog(this, labelFor(key) + " harus berupa angka."); return; }
-            } else if (key.startsWith("nilai_")) {
-                try { payload.put(key, Double.parseDouble(value)); }
-                catch (NumberFormatException ex) { JOptionPane.showMessageDialog(this, labelFor(key) + " harus berupa angka."); return; }
-            } else payload.put(key, value);
-        }
-        long id = edit && current.has(idField) ? current.get(idField).getAsLong() : -1;
-        busy = true;
-        setStatus("Menyimpan data...");
-        ApiWorker.execute(() -> edit
-            ? SiejaApi.getInstance().client.put(endpoint + "?id=" + id, payload)
-            : SiejaApi.getInstance().client.post(endpoint, payload),
-            data -> { busy=false; JOptionPane.showMessageDialog(this, "Data berhasil disimpan."); loadData(); },
-            error -> { busy=false; JOptionPane.showMessageDialog(this, error.getMessage(), "Gagal menyimpan", JOptionPane.ERROR_MESSAGE); setStatus("Penyimpanan gagal."); });
+    private boolean isKelasForm() {
+        return "/api/kelas".equals(endpoint) && "Kelola Kelas".equals(title);
     }
 
+    private void showForm(boolean edit) {
+        if (endpoint == null || editKeys.length == 0) return;
+
+        if (isKelasForm()) {
+            busy = true;
+            setStatus("Memuat daftar guru...");
+            ApiWorker.execute(
+                () -> SiejaApi.getInstance().client.get("/api/guru"),
+                data -> {
+                    busy = false;
+                    if (data == null || !data.isJsonArray()) {
+                        JOptionPane.showMessageDialog(this,
+                            "Format daftar guru dari API tidak valid.",
+                            "Gagal memuat guru", JOptionPane.ERROR_MESSAGE);
+                        return;
+                    }
+                    showFormWithGuru(edit, data.getAsJsonArray());
+                },
+                error -> {
+                    busy = false;
+                    setStatus("Gagal memuat daftar guru.");
+                    JOptionPane.showMessageDialog(this,
+                        error.getMessage(), "Gagal memuat guru",
+                        JOptionPane.ERROR_MESSAGE);
+                }
+            );
+            return;
+        }
+
+        showFormWithGuru(edit, null);
+    }
+
+    private void showFormWithGuru(boolean edit, JsonArray guruData) {
+        int selected = table.getSelectedRow();
+        if (edit && selected < 0) {
+            JOptionPane.showMessageDialog(this,
+                "Pilih data yang ingin diubah terlebih dahulu.");
+            return;
+        }
+
+        JsonObject current = edit
+            ? records.get(table.convertRowIndexToModel(selected))
+            : new JsonObject();
+
+        JPanel form = new JPanel(
+            new java.awt.GridLayout(editKeys.length, 2, 8, 8)
+        );
+
+        JComponent[] inputs = new JComponent[editKeys.length];
+
+        for (int i = 0; i < editKeys.length; i++) {
+            String key = editKeys[i];
+            form.add(new JLabel(labelFor(key)));
+
+            if (isKelasForm() && "wali_kelas".equals(key)) {
+                JComboBox<GuruOption> combo = new JComboBox<>();
+                combo.addItem(new GuruOption(null, "Tidak ada wali kelas"));
+
+                if (guruData != null) {
+                    for (JsonElement item : guruData) {
+                        if (!item.isJsonObject()) continue;
+
+                        JsonObject guru = item.getAsJsonObject();
+                        if (!guru.has("id_guru") || !guru.has("nama")
+                                || guru.get("id_guru").isJsonNull()
+                                || guru.get("nama").isJsonNull()) {
+                            continue;
+                        }
+
+                        combo.addItem(new GuruOption(
+                            guru.get("id_guru").getAsLong(),
+                            guru.get("nama").getAsString()
+                        ));
+                    }
+                }
+
+                if (edit && current.has("wali_kelas")
+                        && !current.get("wali_kelas").isJsonNull()) {
+                    long waliId = current.get("wali_kelas").getAsLong();
+
+                    for (int j = 0; j < combo.getItemCount(); j++) {
+                        GuruOption option = combo.getItemAt(j);
+                        if (option.id != null && option.id == waliId) {
+                            combo.setSelectedIndex(j);
+                            break;
+                        }
+                    }
+                }
+
+                inputs[i] = combo;
+            } else {
+                String value = current.has(key)
+                        && !current.get(key).isJsonNull()
+                    ? current.get(key).getAsString()
+                    : "";
+
+                inputs[i] = new JTextField(value, 18);
+            }
+
+            form.add(inputs[i]);
+        }
+
+        int result = JOptionPane.showConfirmDialog(
+            this,
+            form,
+            edit ? "Ubah " + title : "Tambah " + title,
+            JOptionPane.OK_CANCEL_OPTION,
+            JOptionPane.PLAIN_MESSAGE
+        );
+
+        if (result != JOptionPane.OK_OPTION) return;
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+
+        for (int i = 0; i < editKeys.length; i++) {
+            String key = editKeys[i];
+
+            if (isKelasForm() && "wali_kelas".equals(key)) {
+                @SuppressWarnings("unchecked")
+                JComboBox<GuruOption> combo =
+                    (JComboBox<GuruOption>) inputs[i];
+
+                GuruOption option =
+                    (GuruOption) combo.getSelectedItem();
+
+                payload.put(key, option == null ? null : option.id);
+                continue;
+            }
+
+            String value = ((JTextField) inputs[i]).getText().trim();
+
+            if (value.isEmpty()) {
+                payload.put(key, null);
+                continue;
+            }
+
+            if (key.startsWith("id_") || key.equals("wali_kelas")) {
+                try {
+                    payload.put(key, Long.parseLong(value));
+                } catch (NumberFormatException ex) {
+                    JOptionPane.showMessageDialog(this,
+                        labelFor(key) + " harus berupa angka.");
+                    return;
+                }
+            } else if (key.startsWith("nilai_")) {
+                try {
+                    payload.put(key, Double.parseDouble(value));
+                } catch (NumberFormatException ex) {
+                    JOptionPane.showMessageDialog(this,
+                        labelFor(key) + " harus berupa angka.");
+                    return;
+                }
+            } else {
+                payload.put(key, value);
+            }
+        }
+
+        long id = edit && current.has(idField)
+            ? current.get(idField).getAsLong()
+            : -1;
+
+        busy = true;
+        setStatus("Menyimpan data...");
+
+        ApiWorker.execute(
+            () -> edit
+                ? SiejaApi.getInstance().client.put(
+                    endpoint + "?id=" + id, payload)
+                : SiejaApi.getInstance().client.post(endpoint, payload),
+            data -> {
+                busy = false;
+                JOptionPane.showMessageDialog(this,
+                    "Data berhasil disimpan.");
+                loadData();
+            },
+            error -> {
+                busy = false;
+                JOptionPane.showMessageDialog(this,
+                    error.getMessage(),
+                    "Gagal menyimpan",
+                    JOptionPane.ERROR_MESSAGE);
+                setStatus("Penyimpanan gagal.");
+            }
+        );
+    }
+
+    private static final class GuruOption {
+        private final Long id;
+        private final String nama;
+
+        private GuruOption(Long id, String nama) {
+            this.id = id;
+            this.nama = nama;
+        }
+
+        @Override
+        public String toString() {
+            return nama;
+        }
+    }
     private void deleteSelected() {
         if (endpoint == null) return;
         int selected = table.getSelectedRow();
