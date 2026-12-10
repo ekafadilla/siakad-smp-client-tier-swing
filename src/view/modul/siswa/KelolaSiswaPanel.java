@@ -71,6 +71,9 @@ public class KelolaSiswaPanel extends JPanel {
     private final JLabel countLabel;
     private final List<Long> rowIds = new ArrayList<>();
     private final List<ClassOption> classOptions = new ArrayList<>();
+    private final JComboBox<ClassOption> classFilter = new JComboBox<>();
+    private Long selectedClassFilterId = null;
+    private boolean updatingClassFilter = false;
     private boolean loading = false;
 
     // Pagination & pencarian di sisi server
@@ -136,6 +139,22 @@ public class KelolaSiswaPanel extends JPanel {
         configureTable();
         configureActions();
         pager.setOnPageChange(p -> { page = p; loadStudents(); });
+
+        classFilter.addActionListener(e -> {
+            if (updatingClassFilter) return;
+
+            ClassOption selected = (ClassOption) classFilter.getSelectedItem();
+            Long nextId = selected == null || selected.id == 0
+                ? null : selected.id;
+
+            if (selectedClassFilterId == null
+                    ? nextId != null
+                    : !selectedClassFilterId.equals(nextId)) {
+                selectedClassFilterId = nextId;
+                page = 1;
+                loadStudents();
+            }
+        });
         loadReferenceClasses();
         loadStudents();
 
@@ -158,7 +177,7 @@ public class KelolaSiswaPanel extends JPanel {
         table.setShowHorizontalLines(true);
         table.setGridColor(BORDER);
         table.setIntercellSpacing(new Dimension(0, 1));
-        table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+        table.setAutoResizeMode(JTable.AUTO_RESIZE_ALL_COLUMNS);
 
         JTableHeader header = table.getTableHeader();
         header.setFont(new Font("Segoe UI", Font.BOLD, 13));
@@ -228,9 +247,9 @@ public class KelolaSiswaPanel extends JPanel {
             table.getColumnModel().getColumn(i).setCellRenderer(cellRenderer);
         }
 
-        table.getColumnModel().getColumn(0).setPreferredWidth(170);
-        table.getColumnModel().getColumn(1).setPreferredWidth(360);
-        table.getColumnModel().getColumn(2).setPreferredWidth(120);
+        table.getColumnModel().getColumn(0).setPreferredWidth(160);
+        table.getColumnModel().getColumn(1).setPreferredWidth(390);
+        table.getColumnModel().getColumn(2).setPreferredWidth(100);
         table.getColumnModel().getColumn(3).setPreferredWidth(150);
 
         table.getColumnModel().getColumn(2).setCellRenderer(
@@ -328,11 +347,11 @@ public class KelolaSiswaPanel extends JPanel {
     }
 
     private JPanel createToolbar() {
-        JPanel toolbar = new JPanel(new BorderLayout(12, 0));
+        JPanel toolbar = new JPanel(new BorderLayout(8, 0));
         toolbar.setOpaque(false);
 
         JPanel actions = new JPanel(
-            new FlowLayout(FlowLayout.LEFT, 9, 0)
+            new FlowLayout(FlowLayout.LEFT, 6, 0)
         );
         actions.setOpaque(false);
 
@@ -351,10 +370,11 @@ public class KelolaSiswaPanel extends JPanel {
         );
         search.setFont(new Font("Segoe UI", Font.PLAIN, 13));
         search.setForeground(TEXT);
-        search.setPreferredSize(new Dimension(275, 39));
+        search.setPreferredSize(new Dimension(220, 35));
+        search.setMinimumSize(new Dimension(100, 35));
         search.setBorder(BorderFactory.createCompoundBorder(
             new LineBorder(BORDER, 1, true),
-            new EmptyBorder(0, 12, 0, 12)
+            new EmptyBorder(0, 10, 0, 10)
         ));
 
         search.getDocument().addDocumentListener(new DocumentListener() {
@@ -379,8 +399,15 @@ public class KelolaSiswaPanel extends JPanel {
             }
         });
 
-        JPanel searchWrapper = new JPanel(new BorderLayout());
+        JPanel searchWrapper = new JPanel(new BorderLayout(7, 0));
         searchWrapper.setOpaque(false);
+
+        classFilter.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        classFilter.setBackground(Color.WHITE);
+        classFilter.setPreferredSize(new Dimension(145, 35));
+        classFilter.setMinimumSize(new Dimension(105, 35));
+
+        searchWrapper.add(classFilter, BorderLayout.WEST);
         searchWrapper.add(search, BorderLayout.CENTER);
 
         toolbar.add(actions, BorderLayout.WEST);
@@ -391,14 +418,9 @@ public class KelolaSiswaPanel extends JPanel {
 
             private void updateToolbarLayout() {
                 int width = toolbar.getWidth();
-                int newMode = width < 460 ? 2 : (width < 720 ? 1 : 0);
+                int newMode = width < 500 ? 2 : (width < 900 ? 1 : 0);
 
                 if (newMode == toolbarMode) {
-                    if (newMode > 0) {
-                        search.setPreferredSize(new Dimension(
-                            Math.max(180, width), 39
-                        ));
-                    }
                     return;
                 }
 
@@ -406,26 +428,48 @@ public class KelolaSiswaPanel extends JPanel {
                 toolbar.removeAll();
 
                 if (newMode == 2) {
-                    toolbar.setLayout(new GridLayout(2, 1, 0, 9));
-                    actions.setLayout(new GridLayout(0, 2, 9, 8));
-                    search.setPreferredSize(new Dimension(
-                        Math.max(180, width), 39
+                    toolbar.setLayout(new GridLayout(2, 1, 0, 7));
+                    actions.setLayout(new FlowLayout(
+                        FlowLayout.LEFT, 5, 0
                     ));
+
+                    addButton.setPreferredSize(new Dimension(76, 34));
+                    editButton.setPreferredSize(new Dimension(68, 34));
+                    deleteButton.setPreferredSize(new Dimension(68, 34));
+
+                    classFilter.setPreferredSize(new Dimension(125, 34));
+                    search.setPreferredSize(new Dimension(160, 34));
 
                     toolbar.add(actions);
                     toolbar.add(searchWrapper);
+
                 } else if (newMode == 1) {
-                    toolbar.setLayout(new GridLayout(2, 1, 0, 9));
-                    actions.setLayout(new FlowLayout(FlowLayout.LEFT, 9, 0));
-                    search.setPreferredSize(new Dimension(
-                        Math.max(180, width), 39
+                    toolbar.setLayout(new GridLayout(2, 1, 0, 7));
+                    actions.setLayout(new FlowLayout(
+                        FlowLayout.LEFT, 6, 0
                     ));
+
+                    addButton.setPreferredSize(new Dimension(88, 35));
+                    editButton.setPreferredSize(new Dimension(76, 35));
+                    deleteButton.setPreferredSize(new Dimension(76, 35));
+
+                    classFilter.setPreferredSize(new Dimension(145, 35));
+                    search.setPreferredSize(new Dimension(200, 35));
 
                     toolbar.add(actions);
                     toolbar.add(searchWrapper);
+
                 } else {
-                    toolbar.setLayout(new BorderLayout(12, 0));
-                    actions.setLayout(new FlowLayout(FlowLayout.LEFT, 9, 0));
+                    toolbar.setLayout(new BorderLayout(8, 0));
+                    actions.setLayout(new FlowLayout(
+                        FlowLayout.LEFT, 6, 0
+                    ));
+
+                    addButton.setPreferredSize(new Dimension(105, 39));
+                    editButton.setPreferredSize(new Dimension(88, 39));
+                    deleteButton.setPreferredSize(new Dimension(88, 39));
+
+                    classFilter.setPreferredSize(new Dimension(165, 39));
                     search.setPreferredSize(new Dimension(275, 39));
 
                     toolbar.add(actions, BorderLayout.WEST);
@@ -697,6 +741,38 @@ public class KelolaSiswaPanel extends JPanel {
                     classOptions.add(new ClassOption(id, tingkat.isBlank() ? nama : tingkat + " - " + nama));
                 }
             }
+
+            updatingClassFilter = true;
+            try {
+                classFilter.removeAllItems();
+                classFilter.addItem(new ClassOption(0, "Semua Kelas"));
+
+                for (ClassOption option : classOptions) {
+                    classFilter.addItem(option);
+                }
+
+                int selectedIndex = 0;
+
+                if (selectedClassFilterId != null) {
+                    boolean found = false;
+
+                    for (int i = 1; i < classFilter.getItemCount(); i++) {
+                        if (classFilter.getItemAt(i).id == selectedClassFilterId) {
+                            selectedIndex = i;
+                            found = true;
+                            break;
+                        }
+                    }
+
+                    if (!found) {
+                        selectedClassFilterId = null;
+                    }
+                }
+
+                classFilter.setSelectedIndex(selectedIndex);
+            } finally {
+                updatingClassFilter = false;
+            }
         }, error -> showError("Gagal memuat referensi kelas", error), null);
     }
 
@@ -712,9 +788,20 @@ public class KelolaSiswaPanel extends JPanel {
 
         final int requestedPage = page;
         final String keyword = searchText;
+        final Long filterKelasId = selectedClassFilterId;
 
         ApiWorker.execute(
-            () -> SiejaApi.getInstance().siswa.getPage(requestedPage, PAGE_SIZE, keyword),
+            () -> {
+                Map<String, Object> filters = new HashMap<>();
+
+                if (filterKelasId != null) {
+                    filters.put("id_kelas", filterKelasId);
+                }
+
+                return SiejaApi.getInstance().siswa.getPage(
+                    requestedPage, PAGE_SIZE, keyword, filters
+                );
+            },
             data -> {
                 if (data == null || !data.isJsonObject()) {
                     updateCount();
@@ -791,6 +878,10 @@ public class KelolaSiswaPanel extends JPanel {
 
         String total = String.format("%,d", totalData).replace(',', '.');
         String suffix = searchText.isEmpty() ? "" : " (hasil pencarian)";
+
+    if (selectedClassFilterId != null) {
+        suffix += " (filter kelas aktif)";
+    }
 
         countLabel.setText(
             "Menampilkan " + model.getRowCount() + " dari " + total

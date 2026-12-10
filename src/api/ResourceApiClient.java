@@ -15,10 +15,29 @@ public class ResourceApiClient {
     public JsonElement getAll() { return api.get(endpoint); }
     /** Mengambil satu halaman data: {items, total, page, limit, total_pages}. */
     public JsonElement getPage(int page, int limit, String search) {
+        return getPage(page, limit, search, null);
+    }
+
+    /** Mengambil satu halaman data dengan parameter filter tambahan. */
+    public JsonElement getPage(
+        int page,
+        int limit,
+        String search,
+        Map<String, Object> filters
+    ) {
         Map<String, Object> query = new LinkedHashMap<>();
         query.put("page", page);
         query.put("limit", limit);
         query.put("q", search);
+
+        if (filters != null) {
+            filters.forEach((key, value) -> {
+                if (key != null && value != null) {
+                    query.put(key, value);
+                }
+            });
+        }
+
         return api.get(endpoint, query);
     }
     public JsonElement getById(long id) { return api.get(endpoint + "/show?id=" + id); }

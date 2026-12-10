@@ -63,6 +63,9 @@ public class KelolaGuruPanel extends JPanel {
     private int totalPages = 1;
     private int totalData = 0;
     private String searchText = "";
+    private final JComboBox<String> genderFilter = new JComboBox<>(
+        new String[]{"Semua Gender", "Laki-laki", "Perempuan"}
+    );
     private boolean reloadPending = false;
 
     private final javax.swing.Timer searchTimer = once(350, e -> { page = 1; loadGuruFromApi(); });
@@ -143,9 +146,22 @@ public class KelolaGuruPanel extends JPanel {
 
         final int requestedPage = page;
         final String keyword = searchText;
+        final String selectedGender =
+            "Laki-laki".equals(genderFilter.getSelectedItem()) ? "L" :
+            "Perempuan".equals(genderFilter.getSelectedItem()) ? "P" : "";
 
         ApiWorker.execute(
-            () -> SiejaApi.getInstance().guru.getPage(requestedPage, PAGE_SIZE, keyword),
+            () -> {
+                Map<String, Object> filters = new LinkedHashMap<>();
+
+                if (!selectedGender.isEmpty()) {
+                    filters.put("jenis_kelamin", selectedGender);
+                }
+
+                return SiejaApi.getInstance().guru.getPage(
+                    requestedPage, PAGE_SIZE, keyword, filters
+                );
+            },
             data -> {
                 if (data == null || !data.isJsonObject()) {
                     updateCount();
@@ -209,7 +225,7 @@ public class KelolaGuruPanel extends JPanel {
         table.setShowHorizontalLines(true);
         table.setGridColor(BORDER);
         table.setIntercellSpacing(new Dimension(0, 1));
-        table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+        table.setAutoResizeMode(JTable.AUTO_RESIZE_ALL_COLUMNS);
 
         JTableHeader header = table.getTableHeader();
         header.setFont(new Font("Segoe UI", Font.BOLD, 13));
@@ -294,8 +310,9 @@ public class KelolaGuruPanel extends JPanel {
                 );
 
                 setHorizontalAlignment(SwingConstants.CENTER);
+                setVerticalAlignment(SwingConstants.CENTER);
                 setFont(new Font("Segoe UI", Font.PLAIN, 13));
-                setBorder(new EmptyBorder(0, 13, 0, 13));
+                setBorder(new EmptyBorder(0, 0, 0, 0));
 
                 if (selected) {
                     setBackground(SELECTED);
@@ -363,11 +380,11 @@ public class KelolaGuruPanel extends JPanel {
     }
 
     private JPanel createToolbar() {
-        JPanel toolbar = new JPanel(new BorderLayout(12, 0));
+        JPanel toolbar = new JPanel(new BorderLayout(8, 0));
         toolbar.setOpaque(false);
 
         JPanel actions = new JPanel(
-            new FlowLayout(FlowLayout.LEFT, 9, 0)
+            new FlowLayout(FlowLayout.LEFT, 6, 0)
         );
         actions.setOpaque(false);
 
@@ -386,10 +403,11 @@ public class KelolaGuruPanel extends JPanel {
         );
         search.setFont(new Font("Segoe UI", Font.PLAIN, 13));
         search.setForeground(TEXT);
-        search.setPreferredSize(new Dimension(275, 39));
+        search.setPreferredSize(new Dimension(220, 35));
+        search.setMinimumSize(new Dimension(100, 35));
         search.setBorder(BorderFactory.createCompoundBorder(
             new LineBorder(BORDER, 1, true),
-            new EmptyBorder(0, 12, 0, 12)
+            new EmptyBorder(0, 10, 0, 10)
         ));
 
         search.getDocument().addDocumentListener(new DocumentListener() {
@@ -414,8 +432,21 @@ public class KelolaGuruPanel extends JPanel {
             }
         });
 
-        JPanel searchWrapper = new JPanel(new BorderLayout());
+        // Filter berdasarkan jenis kelamin
+        genderFilter.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        genderFilter.setForeground(TEXT);
+        genderFilter.setPreferredSize(new Dimension(135, 35));
+        genderFilter.setMinimumSize(new Dimension(125, 34));
+
+        genderFilter.addActionListener(e -> {
+            page = 1;
+            loadGuruFromApi();
+        });
+
+        // Dropdown gender dan pencarian dalam satu wrapper
+        JPanel searchWrapper = new JPanel(new BorderLayout(8, 0));
         searchWrapper.setOpaque(false);
+        searchWrapper.add(genderFilter, BorderLayout.WEST);
         searchWrapper.add(search, BorderLayout.CENTER);
 
         toolbar.add(actions, BorderLayout.WEST);
@@ -426,14 +457,9 @@ public class KelolaGuruPanel extends JPanel {
 
             private void updateToolbarLayout() {
                 int width = toolbar.getWidth();
-                int newMode = width < 460 ? 2 : (width < 720 ? 1 : 0);
+                int newMode = width < 500 ? 2 : (width < 900 ? 1 : 0);
 
                 if (newMode == toolbarMode) {
-                    if (newMode > 0) {
-                        search.setPreferredSize(new Dimension(
-                            Math.max(180, width), 39
-                        ));
-                    }
                     return;
                 }
 
@@ -441,26 +467,42 @@ public class KelolaGuruPanel extends JPanel {
                 toolbar.removeAll();
 
                 if (newMode == 2) {
-                    toolbar.setLayout(new GridLayout(2, 1, 0, 9));
-                    actions.setLayout(new GridLayout(0, 2, 9, 8));
-                    search.setPreferredSize(new Dimension(
-                        Math.max(180, width), 39
+                    toolbar.setLayout(new GridLayout(2, 1, 0, 7));
+                    actions.setLayout(new FlowLayout(
+                        FlowLayout.LEFT, 5, 0
                     ));
+
+                    addButton.setPreferredSize(new Dimension(76, 34));
+                    editButton.setPreferredSize(new Dimension(68, 34));
+                    deleteButton.setPreferredSize(new Dimension(68, 34));
+                    search.setPreferredSize(new Dimension(180, 34));
 
                     toolbar.add(actions);
                     toolbar.add(searchWrapper);
+
                 } else if (newMode == 1) {
-                    toolbar.setLayout(new GridLayout(2, 1, 0, 9));
-                    actions.setLayout(new FlowLayout(FlowLayout.LEFT, 9, 0));
-                    search.setPreferredSize(new Dimension(
-                        Math.max(180, width), 39
+                    toolbar.setLayout(new GridLayout(2, 1, 0, 7));
+                    actions.setLayout(new FlowLayout(
+                        FlowLayout.LEFT, 6, 0
                     ));
+
+                    addButton.setPreferredSize(new Dimension(88, 35));
+                    editButton.setPreferredSize(new Dimension(76, 35));
+                    deleteButton.setPreferredSize(new Dimension(76, 35));
+                    search.setPreferredSize(new Dimension(220, 35));
 
                     toolbar.add(actions);
                     toolbar.add(searchWrapper);
+
                 } else {
-                    toolbar.setLayout(new BorderLayout(12, 0));
-                    actions.setLayout(new FlowLayout(FlowLayout.LEFT, 9, 0));
+                    toolbar.setLayout(new BorderLayout(8, 0));
+                    actions.setLayout(new FlowLayout(
+                        FlowLayout.LEFT, 6, 0
+                    ));
+
+                    addButton.setPreferredSize(new Dimension(105, 39));
+                    editButton.setPreferredSize(new Dimension(88, 39));
+                    deleteButton.setPreferredSize(new Dimension(88, 39));
                     search.setPreferredSize(new Dimension(275, 39));
 
                     toolbar.add(actions, BorderLayout.WEST);
@@ -483,8 +525,7 @@ public class KelolaGuruPanel extends JPanel {
         });
 
         return toolbar;
-    }
-    private JPanel createStatus() {
+    }    private JPanel createStatus() {
         JPanel status = new JPanel(new BorderLayout());
         status.setOpaque(false);
         status.setBorder(new EmptyBorder(2, 1, 0, 0));

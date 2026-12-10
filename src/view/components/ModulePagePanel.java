@@ -224,7 +224,7 @@ public class ModulePagePanel extends JPanel {
         toolbar.setOpaque(false);
 
         JPanel actions = new JPanel(
-            new FlowLayout(FlowLayout.LEFT, 9, 0)
+            new FlowLayout(FlowLayout.LEFT, 6, 0)
         );
         actions.setOpaque(false);
 
@@ -270,7 +270,7 @@ public class ModulePagePanel extends JPanel {
         JTextField search = new JTextField();
         search.setFont(new Font("Segoe UI", Font.PLAIN, 13));
         search.setForeground(TEXT);
-        search.setPreferredSize(new Dimension(275, 39));
+        search.setPreferredSize(new Dimension(200, 36));
         search.setBorder(BorderFactory.createCompoundBorder(
             new javax.swing.border.LineBorder(BORDER, 1, true),
             BorderFactory.createEmptyBorder(0, 12, 0, 12)
@@ -329,14 +329,14 @@ public class ModulePagePanel extends JPanel {
 
             private void updateToolbarLayout() {
                 int width = toolbar.getWidth();
-                boolean compact = width < 720;
-                boolean veryCompact = width < 460;
+                boolean compact = width < 620;
+                boolean veryCompact = width < 420;
 
                 if (compact == compactMode
                     && veryCompact == veryCompactMode) {
                     if (compact) {
                         search.setPreferredSize(new Dimension(
-                            Math.max(180, width), 39
+                            Math.max(160, width), 36
                         ));
                     }
                     return;
@@ -358,12 +358,12 @@ public class ModulePagePanel extends JPanel {
                         );
                     } else {
                         actions.setLayout(
-                            new FlowLayout(FlowLayout.LEFT, 9, 0)
+                            new FlowLayout(FlowLayout.LEFT, 6, 0)
                         );
                     }
 
                     search.setPreferredSize(new Dimension(
-                        Math.max(180, width), 39
+                        Math.max(160, width), 36
                     ));
 
                     toolbar.add(actions);
@@ -372,11 +372,11 @@ public class ModulePagePanel extends JPanel {
                     toolbar.setLayout(new BorderLayout(12, 0));
 
                     actions.setLayout(
-                        new FlowLayout(FlowLayout.LEFT, 9, 0)
+                        new FlowLayout(FlowLayout.LEFT, 6, 0)
                     );
 
                     search.setPreferredSize(
-                        new Dimension(275, 39)
+                        new Dimension(200, 36)
                     );
 
                     toolbar.add(actions, BorderLayout.WEST);
@@ -415,10 +415,10 @@ public class ModulePagePanel extends JPanel {
         button.setUI(new javax.swing.plaf.basic.BasicButtonUI());
         button.setFont(new Font("Segoe UI", Font.BOLD, 12));
         button.setPreferredSize(new Dimension(
-            text.equals("Muat Ulang") ? 100 :
-            text.equals("Muat Laporan") ? 105 :
-            text.equals("Ekspor CSV") ? 105 : 88,
-            39
+            text.equals("Muat Ulang") ? 88 :
+            text.equals("Muat Laporan") ? 92 :
+            text.equals("Ekspor CSV") ? 92 : 76,
+            36
         ));
         button.setFocusPainted(false);
         button.setBorderPainted(true);
