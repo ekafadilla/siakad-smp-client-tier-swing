@@ -250,7 +250,7 @@ public class KelolaGuruPanel extends JPanel {
                 setForeground(Color.WHITE);
                 setBackground(new Color(35, 75, 135));
                 setBorder(new EmptyBorder(0, 14, 0, 10));
-                setHorizontalAlignment(SwingConstants.LEFT);
+                setHorizontalAlignment(SwingConstants.CENTER);
 
                 return this;
             }
@@ -268,6 +268,7 @@ public class KelolaGuruPanel extends JPanel {
 
                 setFont(new Font("Segoe UI", Font.PLAIN, 13));
                 setBorder(new EmptyBorder(0, 13, 0, 13));
+                setHorizontalAlignment(SwingConstants.CENTER);
 
                 if (selected) {
                     setBackground(SELECTED);
@@ -275,10 +276,6 @@ public class KelolaGuruPanel extends JPanel {
                 } else {
                     setBackground(row % 2 == 0 ? Color.WHITE : ROW_ALT);
                     setForeground(TEXT);
-                }
-
-                if (column == 0) {
-                    setForeground(selected ? PRIMARY : new Color(82, 99, 122));
                 }
 
                 return this;
@@ -380,7 +377,7 @@ public class KelolaGuruPanel extends JPanel {
     }
 
     private JPanel createToolbar() {
-        JPanel toolbar = new JPanel(new BorderLayout(8, 0));
+        JPanel toolbar = new JPanel(new BorderLayout(12, 0));
         toolbar.setOpaque(false);
 
         JPanel actions = new JPanel(
@@ -403,8 +400,8 @@ public class KelolaGuruPanel extends JPanel {
         );
         search.setFont(new Font("Segoe UI", Font.PLAIN, 13));
         search.setForeground(TEXT);
-        search.setPreferredSize(new Dimension(220, 35));
-        search.setMinimumSize(new Dimension(100, 35));
+        search.setPreferredSize(new Dimension(200, 36));
+        search.setMinimumSize(new Dimension(100, 36));
         search.setBorder(BorderFactory.createCompoundBorder(
             new LineBorder(BORDER, 1, true),
             new EmptyBorder(0, 10, 0, 10)
@@ -435,8 +432,8 @@ public class KelolaGuruPanel extends JPanel {
         // Filter berdasarkan jenis kelamin
         genderFilter.setFont(new Font("Segoe UI", Font.PLAIN, 12));
         genderFilter.setForeground(TEXT);
-        genderFilter.setPreferredSize(new Dimension(135, 35));
-        genderFilter.setMinimumSize(new Dimension(125, 34));
+        genderFilter.setPreferredSize(new Dimension(145, 36));
+        genderFilter.setMinimumSize(new Dimension(105, 36));
 
         genderFilter.addActionListener(e -> {
             page = 1;
@@ -444,7 +441,7 @@ public class KelolaGuruPanel extends JPanel {
         });
 
         // Dropdown gender dan pencarian dalam satu wrapper
-        JPanel searchWrapper = new JPanel(new BorderLayout(8, 0));
+        JPanel searchWrapper = new JPanel(new BorderLayout(7, 0));
         searchWrapper.setOpaque(false);
         searchWrapper.add(genderFilter, BorderLayout.WEST);
         searchWrapper.add(search, BorderLayout.CENTER);
@@ -475,7 +472,8 @@ public class KelolaGuruPanel extends JPanel {
                     addButton.setPreferredSize(new Dimension(76, 34));
                     editButton.setPreferredSize(new Dimension(68, 34));
                     deleteButton.setPreferredSize(new Dimension(68, 34));
-                    search.setPreferredSize(new Dimension(180, 34));
+                    search.setPreferredSize(new Dimension(160, 34));
+                    genderFilter.setPreferredSize(new Dimension(125, 34));
 
                     toolbar.add(actions);
                     toolbar.add(searchWrapper);
@@ -489,7 +487,8 @@ public class KelolaGuruPanel extends JPanel {
                     addButton.setPreferredSize(new Dimension(88, 35));
                     editButton.setPreferredSize(new Dimension(76, 35));
                     deleteButton.setPreferredSize(new Dimension(76, 35));
-                    search.setPreferredSize(new Dimension(220, 35));
+                    search.setPreferredSize(new Dimension(200, 35));
+                    genderFilter.setPreferredSize(new Dimension(145, 36));
 
                     toolbar.add(actions);
                     toolbar.add(searchWrapper);
@@ -500,10 +499,11 @@ public class KelolaGuruPanel extends JPanel {
                         FlowLayout.LEFT, 6, 0
                     ));
 
-                    addButton.setPreferredSize(new Dimension(105, 39));
-                    editButton.setPreferredSize(new Dimension(88, 39));
-                    deleteButton.setPreferredSize(new Dimension(88, 39));
+                    addButton.setPreferredSize(new Dimension(76, 36));
+                    editButton.setPreferredSize(new Dimension(76, 36));
+                    deleteButton.setPreferredSize(new Dimension(76, 36));
                     search.setPreferredSize(new Dimension(275, 39));
+                    genderFilter.setPreferredSize(new Dimension(165, 39));
 
                     toolbar.add(actions, BorderLayout.WEST);
                     toolbar.add(searchWrapper, BorderLayout.EAST);
@@ -525,8 +525,10 @@ public class KelolaGuruPanel extends JPanel {
         });
 
         return toolbar;
-    }    private JPanel createStatus() {
-        JPanel status = new JPanel(new BorderLayout());
+    }
+
+    private JPanel createStatus() {
+        JPanel status = new JPanel(new BorderLayout(0, 6));
         status.setOpaque(false);
         status.setBorder(new EmptyBorder(2, 1, 0, 0));
 
@@ -536,9 +538,13 @@ public class KelolaGuruPanel extends JPanel {
         instructionLabel.setFont(new Font("Segoe UI", Font.PLAIN, 11));
         instructionLabel.setForeground(MUTED);
 
-        status.add(countLabel, BorderLayout.WEST);
-        status.add(pager, BorderLayout.CENTER);
-        status.add(instructionLabel, BorderLayout.EAST);
+        JPanel statusInfo = new JPanel(new BorderLayout());
+        statusInfo.setOpaque(false);
+        statusInfo.add(countLabel, BorderLayout.WEST);
+        statusInfo.add(instructionLabel, BorderLayout.EAST);
+
+        status.add(pager, BorderLayout.NORTH);
+        status.add(statusInfo, BorderLayout.SOUTH);
 
         return status;
     }
@@ -549,7 +555,7 @@ public class KelolaGuruPanel extends JPanel {
         button.setUI(new javax.swing.plaf.basic.BasicButtonUI());
         button.setFont(new Font("Segoe UI", Font.BOLD, 12));
         button.setPreferredSize(new Dimension(
-            primary ? 105 : 88, 39
+            76, 36
         ));
         button.setFocusPainted(false);
         button.setBorderPainted(true);

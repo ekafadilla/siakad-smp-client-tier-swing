@@ -725,6 +725,11 @@ public class ModulePagePanel extends JPanel {
             && "Ampu Mata Pelajaran".equals(title);
     }
 
+    private boolean isNilaiForm() {
+        return "/api/nilai-siswa".equals(endpoint)
+            && "Kelola Nilai Siswa".equals(title);
+    }
+
     private void refreshAmpuFilterOptions() {
         if (!isAmpuMapelForm()) return;
 
@@ -772,6 +777,45 @@ public class ModulePagePanel extends JPanel {
     private void showForm(boolean edit) {
         if (endpoint == null || editKeys.length == 0) return;
 
+        if (isNilaiForm()) {
+            busy = true;
+            setStatus("Memuat daftar siswa dan mata pelajaran...");
+
+            ApiWorker.execute(
+                () -> {
+                    JsonElement siswa = SiejaApi.getInstance()
+                        .client.get("/api/siswa");
+                    JsonElement mapel = SiejaApi.getInstance()
+                        .client.get("/api/mapel");
+
+                    if (siswa == null || !siswa.isJsonArray()
+                            || mapel == null || !mapel.isJsonArray()) {
+                        throw new IllegalStateException(
+                            "Format daftar siswa atau mata pelajaran tidak valid."
+                        );
+                    }
+
+                    return new JsonArray[]{
+                        siswa.getAsJsonArray(),
+                        mapel.getAsJsonArray()
+                    };
+                },
+                data -> {
+                    busy = false;
+                    showFormWithGuru(edit, null, data[0], data[1]);
+                },
+                error -> {
+                    busy = false;
+                    setStatus("Gagal memuat pilihan nilai.");
+                    JOptionPane.showMessageDialog(this,
+                        error.getMessage(),
+                        "Gagal memuat data",
+                        JOptionPane.ERROR_MESSAGE);
+                }
+            );
+            return;
+        }
+
         if (isKelasForm()) {
             busy = true;
             setStatus("Memuat daftar guru...");
@@ -785,7 +829,7 @@ public class ModulePagePanel extends JPanel {
                             "Gagal memuat guru", JOptionPane.ERROR_MESSAGE);
                         return;
                     }
-                    showFormWithGuru(edit, data.getAsJsonArray());
+                    showFormWithGuru(edit, data.getAsJsonArray(), null, null);
                 },
                 error -> {
                     busy = false;
@@ -798,10 +842,10 @@ public class ModulePagePanel extends JPanel {
             return;
         }
 
-        showFormWithGuru(edit, null);
+        showFormWithGuru(edit, null, null, null);
     }
 
-    private void showFormWithGuru(boolean edit, JsonArray guruData) {
+    private void showFormWithGuru(boolean edit, JsonArray guruData, JsonArray siswaData, JsonArray mapelData) {
         int selected = table.getSelectedRow();
         if (edit && selected < 0) {
             JOptionPane.showMessageDialog(this,
@@ -859,6 +903,144 @@ public class ModulePagePanel extends JPanel {
                 }
 
                 inputs[i] = combo;
+            } else if (isNilaiForm()
+                    && ("id_siswa".equals(key) || "id_mapel".equals(key))) {
+
+                boolean pilihanSiswa = "id_siswa".equals(key);
+                JsonArray options = pilihanSiswa ? siswaData : mapelData;
+                String idKey = pilihanSiswa ? "id_siswa" : "id_mapel";
+
+                JComboBox<LookupOption> combo = new JComboBox<>();
+                List<LookupOption> allOptions = new ArrayList<>();
+
+                if (options != null) {
+                    for (JsonElement item : options) {
+                        if (!item.isJsonObject()) continue;
+
+                        JsonObject obj = item.getAsJsonObject();
+
+                        if (!obj.has(idKey) || !obj.has("nama")
+                                || obj.get(idKey).isJsonNull()
+                                || obj.get("nama").isJsonNull()) {
+                            continue;
+                        }
+
+                        allOptions.add(new LookupOption(
+                            obj.get(idKey).getAsLong(),
+                            obj.get("nama").getAsString()
+                        ));
+                    }
+                }
+
+                LookupOption selectedOption = null;
+
+                if (edit && current.has(key)
+                        && !current.get(key).isJsonNull()) {
+                    long currentId = current.get(key).getAsLong();
+
+                    for (LookupOption option : allOptions) {
+                        if (option.id != null && option.id == currentId) {
+                            selectedOption = option;
+                            break;
+                        }
+                    }
+                }
+
+                for (LookupOption option : allOptions) {
+                    combo.addItem(option);
+                }
+
+                if (selectedOption != null) {
+                    combo.setSelectedItem(selectedOption);
+                }
+
+                JTextField searchField = new JTextField();
+                searchField.setToolTipText(
+                    pilihanSiswa
+                        ? "Ketik nama siswa untuk mencari..."
+                        : "Ketik nama mata pelajaran untuk mencari..."
+                );
+
+                JPanel dropdownPanel = new JPanel(new BorderLayout(0, 5));
+                dropdownPanel.add(searchField, BorderLayout.NORTH);
+                dropdownPanel.add(combo, BorderLayout.CENTER);
+
+                searchField.getDocument().addDocumentListener(
+                    new DocumentListener() {
+                        private void filterOptions() {
+                            String keyword = searchField.getText()
+                                .trim().toLowerCase(
+                                    java.util.Locale.ROOT
+                                );
+
+                            LookupOption previous =
+                                (LookupOption) combo.getSelectedItem();
+
+                            combo.removeAllItems();
+
+                            for (LookupOption option : allOptions) {
+                                if (option.nama.toLowerCase(
+                                        java.util.Locale.ROOT)
+                                        .contains(keyword)) {
+                                    combo.addItem(option);
+                                }
+                            }
+
+                            if (previous != null) {
+                                for (int j = 0;
+                                        j < combo.getItemCount(); j++) {
+                                    LookupOption option =
+                                        combo.getItemAt(j);
+
+                                    if (option.id.equals(previous.id)) {
+                                        combo.setSelectedItem(option);
+                                        break;
+                                    }
+                                }
+                            }
+
+                            if (combo.getItemCount() > 0) {
+                                combo.setEnabled(true);
+                            } else {
+                                combo.setEnabled(false);
+                            }
+
+                            combo.setPopupVisible(
+                                !keyword.isEmpty()
+                                    && combo.getItemCount() > 0
+                            );
+                        }
+
+                        @Override
+                        public void insertUpdate(DocumentEvent e) {
+                            filterOptions();
+                        }
+
+                        @Override
+                        public void removeUpdate(DocumentEvent e) {
+                            filterOptions();
+                        }
+
+                        @Override
+                        public void changedUpdate(DocumentEvent e) {
+                            filterOptions();
+                        }
+                    }
+                );
+
+                if (combo.getItemCount() == 0) {
+                    combo.setEnabled(false);
+                }
+
+                inputs[i] = combo;
+
+                if (pilihanSiswa) {
+                    form.add(dropdownPanel);
+                } else {
+                    form.add(combo);
+                }
+
+                continue;
             } else {
                 String value = current.has(key)
                         && !current.get(key).isJsonNull()
@@ -898,6 +1080,25 @@ public class ModulePagePanel extends JPanel {
                 continue;
             }
 
+            if (isNilaiForm()
+                    && ("id_siswa".equals(key) || "id_mapel".equals(key))) {
+                @SuppressWarnings("unchecked")
+                JComboBox<LookupOption> combo =
+                    (JComboBox<LookupOption>) inputs[i];
+
+                LookupOption option =
+                    (LookupOption) combo.getSelectedItem();
+
+                if (option == null || option.id == null) {
+                    JOptionPane.showMessageDialog(this,
+                        "Pilih " + labelFor(key) + " terlebih dahulu.");
+                    return;
+                }
+
+                payload.put(key, option.id);
+                continue;
+            }
+
             String value = ((JTextField) inputs[i]).getText().trim();
 
             if (value.isEmpty()) {
@@ -915,7 +1116,18 @@ public class ModulePagePanel extends JPanel {
                 }
             } else if (key.startsWith("nilai_")) {
                 try {
-                    payload.put(key, Double.parseDouble(value));
+                    double nilai = Double.parseDouble(value);
+
+                    if (isNilaiForm()
+                            && (Double.isNaN(nilai)
+                                || Double.isInfinite(nilai)
+                                || nilai < 0 || nilai > 100)) {
+                        JOptionPane.showMessageDialog(this,
+                            labelFor(key) + " harus berada di antara 0 sampai 100.");
+                        return;
+                    }
+
+                    payload.put(key, nilai);
                 } catch (NumberFormatException ex) {
                     JOptionPane.showMessageDialog(this,
                         labelFor(key) + " harus berupa angka.");
@@ -955,6 +1167,21 @@ public class ModulePagePanel extends JPanel {
         );
     }
 
+    private static final class LookupOption {
+        private final Long id;
+        private final String nama;
+
+        private LookupOption(Long id, String nama) {
+            this.id = id;
+            this.nama = nama;
+        }
+
+        @Override
+        public String toString() {
+            return nama;
+        }
+    }
+
     private static final class GuruOption {
         private final Long id;
         private final String nama;
@@ -985,6 +1212,9 @@ public class ModulePagePanel extends JPanel {
     }
 
     private String labelFor(String key) {
+        if ("id_siswa".equals(key)) return "Nama Siswa";
+        if ("id_mapel".equals(key)) return "Mata Pelajaran";
+
         return key.replace("id_", "ID ").replace('_', ' ').toUpperCase();
     }
 

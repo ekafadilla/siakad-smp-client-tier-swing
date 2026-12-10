@@ -96,8 +96,9 @@ public class KelolaJadwalPanel extends JPanel {
         scroll.getViewport().setBackground(Color.WHITE);
         body.add(scroll, BorderLayout.CENTER);
 
-        JPanel footer = new JPanel(new BorderLayout());
+        JPanel footer = new JPanel(new BorderLayout(0, 6));
         footer.setOpaque(false);
+        footer.setBorder(new EmptyBorder(2, 1, 0, 0));
 
         statusLabel.setFont(new Font("Segoe UI", Font.PLAIN, 11));
         statusLabel.setForeground(MUTED);
@@ -107,8 +108,12 @@ public class KelolaJadwalPanel extends JPanel {
             renderTable();
         });
 
-        footer.add(statusLabel, BorderLayout.WEST);
-        footer.add(pagerBar, BorderLayout.CENTER);
+        JPanel statusInfo = new JPanel(new BorderLayout());
+        statusInfo.setOpaque(false);
+        statusInfo.add(statusLabel, BorderLayout.WEST);
+
+        footer.add(pagerBar, BorderLayout.NORTH);
+        footer.add(statusInfo, BorderLayout.SOUTH);
 
         body.add(footer, BorderLayout.SOUTH);
         add(body, BorderLayout.CENTER);
@@ -172,6 +177,15 @@ public class KelolaJadwalPanel extends JPanel {
         table.getTableHeader().setReorderingAllowed(false);
         table.getTableHeader().setResizingAllowed(false);
 
+        javax.swing.table.DefaultTableCellRenderer headerRenderer =
+            new javax.swing.table.DefaultTableCellRenderer();
+        headerRenderer.setHorizontalAlignment(SwingConstants.CENTER);
+        headerRenderer.setFont(new Font("Segoe UI", Font.BOLD, 13));
+        headerRenderer.setForeground(Color.WHITE);
+        headerRenderer.setBackground(HEADER);
+        headerRenderer.setBorder(new EmptyBorder(0, 14, 0, 10));
+        table.getTableHeader().setDefaultRenderer(headerRenderer);
+
         javax.swing.table.DefaultTableCellRenderer renderer =
             new javax.swing.table.DefaultTableCellRenderer() {
                 @Override
@@ -184,7 +198,8 @@ public class KelolaJadwalPanel extends JPanel {
                     );
 
                     setFont(new Font("Segoe UI", Font.PLAIN, 13));
-                    setBorder(new EmptyBorder(0, 12, 0, 12));
+                    setHorizontalAlignment(SwingConstants.CENTER);
+                    setBorder(new EmptyBorder(0, 0, 0, 0));
 
                     if (selected) {
                         setBackground(SELECTED);
@@ -211,7 +226,7 @@ public class KelolaJadwalPanel extends JPanel {
         container.setOpaque(false);
         container.setLayout(new BoxLayout(container, BoxLayout.Y_AXIS));
 
-        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 7, 0));
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         actions.setOpaque(false);
 
         JButton addButton = createButton("Tambah", true);
@@ -230,7 +245,7 @@ public class KelolaJadwalPanel extends JPanel {
         actions.add(reloadButton);
 
         JPanel filters = new JPanel(
-            new FlowLayout(FlowLayout.LEFT, 8, 8)
+            new FlowLayout(FlowLayout.LEFT, 10, 8)
         );
         filters.setOpaque(false);
 
@@ -239,10 +254,10 @@ public class KelolaJadwalPanel extends JPanel {
         styleCombo(filterAmpu);
 
         searchField.setFont(new Font("Segoe UI", Font.PLAIN, 12));
-        searchField.setPreferredSize(new Dimension(190, 34));
+        searchField.setPreferredSize(new Dimension(200, 36));
         searchField.setBorder(BorderFactory.createCompoundBorder(
             new LineBorder(BORDER, 1, true),
-            new EmptyBorder(5, 9, 5, 9)
+            new EmptyBorder(0, 12, 0, 12)
         ));
 
         filters.add(createFilterGroup("Hari", filterHari));
@@ -287,7 +302,7 @@ public class KelolaJadwalPanel extends JPanel {
         button.setPreferredSize(new Dimension(
             button.getText().equals("Sebelumnya") ? 105 :
             button.getText().equals("Berikutnya") ? 95 :
-            button.getText().equals("Muat Ulang") ? 95 : 78,
+            button.getText().equals("Muat Ulang") ? 95 : 76,
             36
         ));
         button.setFocusPainted(false);
@@ -315,7 +330,7 @@ public class KelolaJadwalPanel extends JPanel {
 
     private void styleCombo(JComboBox<?> combo) {
         combo.setFont(new Font("Segoe UI", Font.PLAIN, 12));
-        combo.setPreferredSize(new Dimension(145, 34));
+        combo.setPreferredSize(new Dimension(145, 36));
         combo.setBackground(Color.WHITE);
     }
 

@@ -96,6 +96,7 @@ worker\hari\DeleteHariWorker.class
 view\modul\siswa\KelolaSiswaPanel$3.class
 api\GuruApiClient.class
 worker\ampu\DeleteAmpuMapelWorker.class
+view\components\ModulePagePanel$LookupOption.class
 worker\ampu\SaveAmpuMapelWorker.class
 view\modul\siswa\KelolaSiswaPanel$1.class
 view\modul\guru\KelolaGuruPanel$2.class
@@ -111,6 +112,7 @@ view\FrameUtama.class
 model\AmpuMapel.class
 view\modul\siswa\KelolaSiswaPanel$7.class
 view\modul\laporan\nilai\LaporanNilaiPanel.class
+view\components\ModulePagePanel$9.class
 view\modul\dashboard\DashboardPanel$3.class
 api\SiejaApi.class
 worker\hari\SaveHariWorker.class

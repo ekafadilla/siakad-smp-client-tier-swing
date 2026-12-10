@@ -199,7 +199,7 @@ public class KelolaSiswaPanel extends JPanel {
                 setForeground(Color.WHITE);
                 setBackground(new Color(35, 75, 135));
                 setBorder(new EmptyBorder(0, 14, 0, 10));
-                setHorizontalAlignment(SwingConstants.LEFT);
+                setHorizontalAlignment(SwingConstants.CENTER);
 
                 return this;
             }
@@ -223,6 +223,7 @@ public class KelolaSiswaPanel extends JPanel {
                     );
 
                     setFont(new Font("Segoe UI", Font.PLAIN, 13));
+                    setHorizontalAlignment(SwingConstants.CENTER);
                     setBorder(new EmptyBorder(0, 13, 0, 13));
 
                     if (isSelected) {
@@ -347,7 +348,7 @@ public class KelolaSiswaPanel extends JPanel {
     }
 
     private JPanel createToolbar() {
-        JPanel toolbar = new JPanel(new BorderLayout(8, 0));
+        JPanel toolbar = new JPanel(new BorderLayout(12, 0));
         toolbar.setOpaque(false);
 
         JPanel actions = new JPanel(
@@ -370,11 +371,11 @@ public class KelolaSiswaPanel extends JPanel {
         );
         search.setFont(new Font("Segoe UI", Font.PLAIN, 13));
         search.setForeground(TEXT);
-        search.setPreferredSize(new Dimension(220, 35));
-        search.setMinimumSize(new Dimension(100, 35));
+        search.setPreferredSize(new Dimension(200, 36));
+        search.setMinimumSize(new Dimension(100, 36));
         search.setBorder(BorderFactory.createCompoundBorder(
             new LineBorder(BORDER, 1, true),
-            new EmptyBorder(0, 10, 0, 10)
+            new EmptyBorder(0, 12, 0, 12)
         ));
 
         search.getDocument().addDocumentListener(new DocumentListener() {
@@ -404,8 +405,8 @@ public class KelolaSiswaPanel extends JPanel {
 
         classFilter.setFont(new Font("Segoe UI", Font.PLAIN, 12));
         classFilter.setBackground(Color.WHITE);
-        classFilter.setPreferredSize(new Dimension(145, 35));
-        classFilter.setMinimumSize(new Dimension(105, 35));
+        classFilter.setPreferredSize(new Dimension(145, 36));
+        classFilter.setMinimumSize(new Dimension(105, 36));
 
         searchWrapper.add(classFilter, BorderLayout.WEST);
         searchWrapper.add(search, BorderLayout.CENTER);
@@ -453,14 +454,14 @@ public class KelolaSiswaPanel extends JPanel {
                     editButton.setPreferredSize(new Dimension(76, 35));
                     deleteButton.setPreferredSize(new Dimension(76, 35));
 
-                    classFilter.setPreferredSize(new Dimension(145, 35));
+                    classFilter.setPreferredSize(new Dimension(145, 36));
                     search.setPreferredSize(new Dimension(200, 35));
 
                     toolbar.add(actions);
                     toolbar.add(searchWrapper);
 
                 } else {
-                    toolbar.setLayout(new BorderLayout(8, 0));
+                    toolbar.setLayout(new BorderLayout(12, 0));
                     actions.setLayout(new FlowLayout(
                         FlowLayout.LEFT, 6, 0
                     ));
@@ -494,6 +495,9 @@ public class KelolaSiswaPanel extends JPanel {
         return toolbar;
     }
     private JPanel createStatus() {
+        JPanel footer = new JPanel(new BorderLayout(0, 6));
+        footer.setOpaque(false);
+
         JPanel status = new JPanel(new BorderLayout());
         status.setOpaque(false);
         status.setBorder(new EmptyBorder(2, 1, 0, 0));
@@ -509,19 +513,20 @@ public class KelolaSiswaPanel extends JPanel {
         instruction.setHorizontalAlignment(SwingConstants.RIGHT);
 
         status.add(countLabel, BorderLayout.WEST);
-        status.add(pager, BorderLayout.CENTER);
         status.add(instruction, BorderLayout.EAST);
 
-        return status;
-    }
+        footer.add(pager, BorderLayout.NORTH);
+        footer.add(status, BorderLayout.SOUTH);
 
+        return footer;
+    }
     private JButton createButton(String text, boolean primary) {
         JButton button = new JButton(text);
 
         button.setUI(new BasicButtonUI());
         button.setFont(new Font("Segoe UI", Font.BOLD, 12));
         button.setPreferredSize(new Dimension(
-            primary ? 105 : 88, 39
+            76, 36
         ));
         button.setFocusPainted(false);
         button.setBorderPainted(true);
@@ -879,15 +884,24 @@ public class KelolaSiswaPanel extends JPanel {
         String total = String.format("%,d", totalData).replace(',', '.');
         String suffix = searchText.isEmpty() ? "" : " (hasil pencarian)";
 
-    if (selectedClassFilterId != null) {
-        suffix += " (filter kelas aktif)";
-    }
+        if (selectedClassFilterId != null) {
+            suffix += " (filter kelas aktif)";
+        }
+
+        int start = totalData == 0 ? 0 : ((page - 1) * PAGE_SIZE) + 1;
+        int end = Math.min(start + model.getRowCount() - 1, totalData);
+
+        String rentang = totalData == 0
+            ? "0"
+            : String.format("%,d-%s", start, String.format("%,d", end))
+                .replace(',', '.');
 
         countLabel.setText(
-            "Menampilkan " + model.getRowCount() + " dari " + total
+            "Menampilkan " + rentang + " dari " + total
                 + " data siswa" + suffix
         );
     }
+
 
     private void showMessage(String message) {
         JOptionPane.showMessageDialog(
