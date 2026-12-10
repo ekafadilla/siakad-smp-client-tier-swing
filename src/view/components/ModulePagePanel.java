@@ -360,7 +360,7 @@ public class ModulePagePanel extends JPanel {
         JPanel searchWrapper = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         searchWrapper.setOpaque(false);
 
-        if (paginationEnabled) {
+        if (isKelasForm()) {
             javax.swing.JComboBox<String> levelFilter =
                 new javax.swing.JComboBox<>(
                     new String[]{"Semua Tingkat", "VII", "VIII", "IX"}
@@ -479,6 +479,10 @@ public class ModulePagePanel extends JPanel {
                 ) {
                     boolean matchesSearch =
                         searchFilter == null || searchFilter.include(entry);
+
+                    if (!isKelasForm()) {
+                        return matchesSearch;
+                    }
 
                     String level = String.valueOf(entry.getValue(1)).trim();
                     boolean matchesLevel =

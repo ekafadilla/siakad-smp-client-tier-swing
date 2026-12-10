@@ -7,13 +7,14 @@ public class KelolaMapelPanel extends ModulePagePanel {
         super(
             "Kelola Mapel",
             "Mengelola daftar mata pelajaran dan ketentuan nilai.",
-            new String[]{"ID Mapel","Nama Mata Pelajaran"},
+            new String[]{"Nama Mata Pelajaran"},
             false,
             "/api/mapel",
             "id_mapel",
-            new String[]{"id_mapel","nama"},
             new String[]{"nama"},
-            null
+            new String[]{"nama"},
+            null,
+            true
         );
     }
 }
