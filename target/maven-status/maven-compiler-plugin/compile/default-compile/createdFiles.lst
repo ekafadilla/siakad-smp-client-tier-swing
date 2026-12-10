@@ -16,6 +16,7 @@ controller\CrudController.class
 model\Siswa.class
 controller\NilaiSiswaController.class
 view\dialog\FormDialog.class
+view\modul\akademik\jadwal\KelolaJadwalPanel$3.class
 view\modul\siswa\KelolaSiswaPanel$ClassOption.class
 worker\guru\SaveGuruWorker.class
 view\modul\akademik\mapel\KelolaMapelPanel.class
@@ -32,6 +33,7 @@ api\AmpuMapelApiClient.class
 api\RealtimeClient$ChangeListener.class
 view\components\ModulePagePanel$6.class
 worker\ampu\LoadAmpuMapelWorker.class
+view\modul\akademik\jadwal\KelolaJadwalPanel$Choice.class
 worker\hari\UpdateHariWorker.class
 SIEJAApp.class
 view\modul\guru\KelolaGuruPanel$6.class
@@ -44,6 +46,7 @@ view\modul\siswa\KelolaSiswaPanel$4.class
 worker\guru\UpdateGuruWorker.class
 view\tablemodel\GuruTableModel.class
 view\modul\siswa\KelolaSiswaPanel$HintTextField.class
+view\modul\akademik\jadwal\KelolaJadwalPanel$DataBundle.class
 view\modul\dashboard\DashboardPanel.class
 api\MapelApiClient.class
 worker\siswa\UpdateSiswaWorker.class
@@ -70,6 +73,7 @@ model\Hari.class
 view\modul\guru\KelolaGuruPanel.class
 view\tablemodel\SiswaTableModel.class
 view\components\ModulePagePanel$4.class
+view\modul\akademik\jadwal\KelolaJadwalPanel$2.class
 worker\siswa\SaveSiswaWorker.class
 view\modul\laporan\guru\LaporanGuruPanel.class
 view\menu\PanelMenuItem$1.class
@@ -119,6 +123,7 @@ model\Mapel.class
 view\components\ModulePagePanel$2.class
 worker\nilai\LoadNilaiSiswaWorker.class
 view\SIEJAIcon.class
+view\modul\akademik\jadwal\KelolaJadwalPanel$1.class
 worker\ApiWorker.class
 worker\siswa\LoadSiswaWorker.class
 worker\nilai\DeleteNilaiSiswaWorker.class

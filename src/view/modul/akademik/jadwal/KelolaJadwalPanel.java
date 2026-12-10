@@ -1,18 +1,821 @@
 package view.modul.akademik.jadwal;
 
-import view.components.ModulePagePanel;
+import api.SiejaApi;
+import worker.ApiWorker;
+import view.component.PagerBar;
 
-public class KelolaJadwalPanel extends ModulePagePanel {
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import javax.swing.border.LineBorder;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import javax.swing.table.DefaultTableModel;
+
+import java.awt.*;
+import java.time.LocalTime;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+
+public class KelolaJadwalPanel extends JPanel {
+
+    private static final Color PRIMARY = new Color(35, 91, 174);
+    private static final Color PRIMARY_DARK = new Color(25, 72, 145);
+    private static final Color TEXT = new Color(42, 52, 68);
+    private static final Color MUTED = new Color(125, 137, 154);
+    private static final Color BORDER = new Color(211, 220, 233);
+    private static final Color ROW_ALT = new Color(240, 245, 252);
+    private static final Color SELECTED = new Color(229, 239, 255);
+    private static final Color HEADER = new Color(35, 75, 135);
+
+    private static final int PAGE_SIZE = 50;
+
+    private final DefaultTableModel tableModel;
+    private final JTable table;
+
+    private final JTextField searchField = new JTextField(20);
+
+    private final JComboBox<Choice> filterHari = new JComboBox<>();
+    private final JComboBox<Choice> filterKelas = new JComboBox<>();
+    private final JComboBox<Choice> filterAmpu = new JComboBox<>();
+
+    private final JLabel statusLabel = new JLabel("Menghubungkan ke Application Tier...");
+    private final PagerBar pagerBar = new PagerBar();
+
+    private final JButton previousButton = new JButton("Sebelumnya");
+    private final JButton nextButton = new JButton("Berikutnya");
+
+    private final List<JsonObject> records = new ArrayList<>();
+    private final List<JsonObject> visibleRecords = new ArrayList<>();
+    private final List<Choice> hariOptions = new ArrayList<>();
+    private final List<Choice> kelasOptions = new ArrayList<>();
+    private final List<Choice> ampuOptions = new ArrayList<>();
+
+    private int currentPage = 0;
+    private boolean busy = false;
+
     public KelolaJadwalPanel() {
-        super(
-            "Kelola Jadwal",
-            "Mengatur jadwal berdasarkan kelas, guru, dan hari.",
-            new String[]{"ID Hari","Jam Mulai","Jam Selesai","ID Kelas","ID Ampu"},
-            false,
-            "/api/jadwal",
-            "id_jadwal",
-            new String[]{"id_hari","waktu_mulai","waktu_selesai","id_kelas","id_ampu"},
-            null
+        setLayout(new BorderLayout(0, 16));
+        setBackground(Color.WHITE);
+        setBorder(new EmptyBorder(24, 24, 24, 24));
+
+        add(createHeading(), BorderLayout.NORTH);
+
+        tableModel = new DefaultTableModel(
+            new String[]{
+                "Hari",
+                "Jam Mulai",
+                "Jam Selesai",
+                "Kelas",
+                "Guru",
+                "Mata Pelajaran"
+            }, 0
+        ) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+
+        table = new JTable(tableModel);
+        configureTable();
+
+        JPanel body = new JPanel(new BorderLayout(0, 12));
+        body.setOpaque(false);
+        body.add(createToolbar(), BorderLayout.NORTH);
+
+        JScrollPane scroll = new JScrollPane(table);
+        scroll.setBorder(new LineBorder(BORDER));
+        scroll.getViewport().setBackground(Color.WHITE);
+        body.add(scroll, BorderLayout.CENTER);
+
+        JPanel footer = new JPanel(new BorderLayout());
+        footer.setOpaque(false);
+
+        statusLabel.setFont(new Font("Segoe UI", Font.PLAIN, 11));
+        statusLabel.setForeground(MUTED);
+
+        pagerBar.setOnPageChange(page -> {
+            currentPage = page - 1;
+            renderTable();
+        });
+
+        footer.add(statusLabel, BorderLayout.WEST);
+        footer.add(pagerBar, BorderLayout.CENTER);
+
+        body.add(footer, BorderLayout.SOUTH);
+        add(body, BorderLayout.CENTER);
+
+        installFilterListeners();
+
+        SwingUtilities.invokeLater(this::loadData);
+    }
+
+    private JPanel createHeading() {
+        JPanel heading = new JPanel(new BorderLayout(0, 7));
+        heading.setOpaque(false);
+        heading.setBorder(new EmptyBorder(0, 0, 12, 0));
+
+        JLabel title = new JLabel("Kelola Jadwal");
+        title.setFont(new Font("Segoe UI", Font.BOLD, 25));
+        title.setForeground(new Color(30, 55, 92));
+
+        JLabel subtitle = new JLabel(
+            "Mengatur jadwal berdasarkan hari, kelas, guru, dan mata pelajaran."
         );
+        subtitle.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        subtitle.setForeground(MUTED);
+
+        JPanel text = new JPanel(new BorderLayout(0, 7));
+        text.setOpaque(false);
+        text.add(title, BorderLayout.NORTH);
+        text.add(subtitle, BorderLayout.CENTER);
+
+        JPanel line = new JPanel();
+        line.setBackground(BORDER);
+        line.setPreferredSize(new Dimension(1, 1));
+
+        heading.add(text, BorderLayout.CENTER);
+        heading.add(line, BorderLayout.SOUTH);
+
+        return heading;
+    }
+
+    private void configureTable() {
+        table.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        table.setForeground(TEXT);
+        table.setBackground(Color.WHITE);
+        table.setRowHeight(43);
+        table.setFillsViewportHeight(true);
+        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        table.setSelectionBackground(SELECTED);
+        table.setSelectionForeground(PRIMARY);
+        table.setShowVerticalLines(false);
+        table.setShowHorizontalLines(true);
+        table.setGridColor(BORDER);
+        table.setIntercellSpacing(new Dimension(0, 1));
+        table.setAutoResizeMode(JTable.AUTO_RESIZE_ALL_COLUMNS);
+
+        table.getTableHeader().setFont(
+            new Font("Segoe UI", Font.BOLD, 13)
+        );
+        table.getTableHeader().setForeground(Color.WHITE);
+        table.getTableHeader().setBackground(HEADER);
+        table.getTableHeader().setPreferredSize(new Dimension(0, 46));
+        table.getTableHeader().setReorderingAllowed(false);
+        table.getTableHeader().setResizingAllowed(false);
+
+        javax.swing.table.DefaultTableCellRenderer renderer =
+            new javax.swing.table.DefaultTableCellRenderer() {
+                @Override
+                public Component getTableCellRendererComponent(
+                    JTable t, Object value, boolean selected,
+                    boolean focus, int row, int column
+                ) {
+                    super.getTableCellRendererComponent(
+                        t, value, selected, focus, row, column
+                    );
+
+                    setFont(new Font("Segoe UI", Font.PLAIN, 13));
+                    setBorder(new EmptyBorder(0, 12, 0, 12));
+
+                    if (selected) {
+                        setBackground(SELECTED);
+                        setForeground(PRIMARY);
+                    } else {
+                        setBackground(row % 2 == 0 ? Color.WHITE : ROW_ALT);
+                        setForeground(TEXT);
+                    }
+
+                    return this;
+                }
+            };
+
+        for (int i = 0; i < table.getColumnCount(); i++) {
+            table.getColumnModel().getColumn(i).setCellRenderer(renderer);
+            table.getColumnModel().getColumn(i).setPreferredWidth(
+                i == 5 ? 190 : i == 4 ? 175 : 135
+            );
+        }
+    }
+
+    private JPanel createToolbar() {
+        JPanel container = new JPanel();
+        container.setOpaque(false);
+        container.setLayout(new BoxLayout(container, BoxLayout.Y_AXIS));
+
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 7, 0));
+        actions.setOpaque(false);
+
+        JButton addButton = createButton("Tambah", true);
+        JButton editButton = createButton("Ubah", false);
+        JButton deleteButton = createButton("Hapus", false);
+        JButton reloadButton = createButton("Muat Ulang", false);
+
+        addButton.addActionListener(e -> showForm(false));
+        editButton.addActionListener(e -> showForm(true));
+        deleteButton.addActionListener(e -> deleteSelected());
+        reloadButton.addActionListener(e -> loadData());
+
+        actions.add(addButton);
+        actions.add(editButton);
+        actions.add(deleteButton);
+        actions.add(reloadButton);
+
+        JPanel filters = new JPanel(
+            new FlowLayout(FlowLayout.LEFT, 8, 8)
+        );
+        filters.setOpaque(false);
+
+        styleCombo(filterHari);
+        styleCombo(filterKelas);
+        styleCombo(filterAmpu);
+
+        searchField.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        searchField.setPreferredSize(new Dimension(190, 34));
+        searchField.setBorder(BorderFactory.createCompoundBorder(
+            new LineBorder(BORDER, 1, true),
+            new EmptyBorder(5, 9, 5, 9)
+        ));
+
+        filters.add(createFilterGroup("Hari", filterHari));
+        filters.add(createFilterGroup("Kelas", filterKelas));
+        filters.add(createFilterGroup("Pengampu", filterAmpu));
+
+        JPanel searchPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
+        searchPanel.setOpaque(false);
+        searchPanel.add(new JLabel("Cari:"));
+        searchPanel.add(searchField);
+        filters.add(searchPanel);
+
+        container.add(actions);
+        container.add(filters);
+
+        return container;
+    }
+
+    private JPanel createFilterGroup(String label, JComboBox<Choice> combo) {
+        JPanel panel = new JPanel(new BorderLayout(0, 4));
+        panel.setOpaque(false);
+
+        JLabel caption = new JLabel(label);
+        caption.setFont(new Font("Segoe UI", Font.BOLD, 11));
+        caption.setForeground(MUTED);
+
+        panel.add(caption, BorderLayout.NORTH);
+        panel.add(combo, BorderLayout.CENTER);
+
+        return panel;
+    }
+
+    private JButton createButton(String text, boolean primary) {
+        JButton button = new JButton(text);
+        styleButton(button, primary);
+        return button;
+    }
+
+    private void styleButton(JButton button, boolean primary) {
+        button.setUI(new javax.swing.plaf.basic.BasicButtonUI());
+        button.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        button.setPreferredSize(new Dimension(
+            button.getText().equals("Sebelumnya") ? 105 :
+            button.getText().equals("Berikutnya") ? 95 :
+            button.getText().equals("Muat Ulang") ? 95 : 78,
+            36
+        ));
+        button.setFocusPainted(false);
+        button.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        button.setOpaque(true);
+
+        Color background = primary ? PRIMARY : Color.WHITE;
+        Color foreground = primary ? Color.WHITE : PRIMARY;
+        Color border = primary ? PRIMARY : BORDER;
+
+        if (button.getText().equals("Hapus")) {
+            background = new Color(255, 238, 238);
+            foreground = new Color(190, 57, 57);
+            border = new Color(245, 205, 205);
+        } else if (button.getText().equals("Ubah")) {
+            background = new Color(232, 241, 255);
+            foreground = PRIMARY;
+            border = new Color(190, 211, 242);
+        }
+
+        button.setBackground(background);
+        button.setForeground(foreground);
+        button.setBorder(new LineBorder(border, 1, true));
+    }
+
+    private void styleCombo(JComboBox<?> combo) {
+        combo.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        combo.setPreferredSize(new Dimension(145, 34));
+        combo.setBackground(Color.WHITE);
+    }
+
+    private void installFilterListeners() {
+        Consumer<Object> refresh = value -> {
+            currentPage = 0;
+            renderTable();
+        };
+
+        filterHari.addActionListener(e -> refresh.accept(null));
+        filterKelas.addActionListener(e -> refresh.accept(null));
+        filterAmpu.addActionListener(e -> refresh.accept(null));
+
+        searchField.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                changed();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                changed();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                changed();
+            }
+
+            private void changed() {
+                currentPage = 0;
+                renderTable();
+            }
+        });
+    }
+
+    private void loadData() {
+        if (busy) return;
+
+        busy = true;
+        statusLabel.setText("Memuat data jadwal dan referensi...");
+
+        ApiWorker.execute(() -> {
+            JsonElement jadwal = SiejaApi.getInstance().jadwal.getAll();
+            JsonElement hari = SiejaApi.getInstance().hari.getAll();
+            JsonElement kelas = SiejaApi.getInstance().kelas.getAll();
+            JsonElement ampu = SiejaApi.getInstance().ampuMapel.getAll();
+
+            return new DataBundle(jadwal, hari, kelas, ampu);
+        }, data -> {
+            busy = false;
+
+            records.clear();
+            hariOptions.clear();
+            kelasOptions.clear();
+            ampuOptions.clear();
+
+            records.addAll(toObjects(data.jadwal));
+
+            for (JsonObject obj : toObjects(data.hari)) {
+                hariOptions.add(new Choice(
+                    getLong(obj, "id_hari"),
+                    getString(obj, "nama")
+                ));
+            }
+
+            for (JsonObject obj : toObjects(data.kelas)) {
+                kelasOptions.add(new Choice(
+                    getLong(obj, "id_kelas"),
+                    getString(obj, "nama")
+                ));
+            }
+
+            for (JsonObject obj : toObjects(data.ampu)) {
+                ampuOptions.add(new Choice(
+                    getLong(obj, "id_ampu"),
+                    getString(obj, "nama_guru") + " - " +
+                    getString(obj, "nama_mapel")
+                ));
+            }
+
+            updateFilterOptions();
+            renderTable();
+
+            statusLabel.setText(
+                "Berhasil memuat " + records.size() +
+                " jadwal dari Application Tier."
+            );
+        }, error -> {
+            busy = false;
+            statusLabel.setText("Gagal memuat data jadwal.");
+            JOptionPane.showMessageDialog(
+                this,
+                error.getMessage(),
+                "Kesalahan API",
+                JOptionPane.ERROR_MESSAGE
+            );
+        });
+    }
+
+    private List<JsonObject> toObjects(JsonElement element) {
+        List<JsonObject> result = new ArrayList<>();
+
+        if (element == null || !element.isJsonArray()) {
+            return result;
+        }
+
+        JsonArray array = element.getAsJsonArray();
+
+        for (JsonElement item : array) {
+            if (item.isJsonObject()) {
+                result.add(item.getAsJsonObject());
+            }
+        }
+
+        return result;
+    }
+
+    private void updateFilterOptions() {
+        setComboOptions(filterHari, hariOptions);
+        setComboOptions(filterKelas, kelasOptions);
+        setComboOptions(filterAmpu, ampuOptions);
+    }
+
+    private void setComboOptions(
+        JComboBox<Choice> combo,
+        List<Choice> options
+    ) {
+        combo.removeAllItems();
+        combo.addItem(new Choice(-1, "Semua"));
+
+        for (Choice choice : options) {
+            combo.addItem(choice);
+        }
+    }
+
+    private void renderTable() {
+        visibleRecords.clear();
+
+        Choice hari = (Choice) filterHari.getSelectedItem();
+        Choice kelas = (Choice) filterKelas.getSelectedItem();
+        Choice ampu = (Choice) filterAmpu.getSelectedItem();
+
+        String keyword = searchField.getText()
+            .trim()
+            .toLowerCase();
+
+        for (JsonObject obj : records) {
+            if (hari != null && hari.id != -1 &&
+                getLong(obj, "id_hari") != hari.id) {
+                continue;
+            }
+
+            if (kelas != null && kelas.id != -1 &&
+                getLong(obj, "id_kelas") != kelas.id) {
+                continue;
+            }
+
+            if (ampu != null && ampu.id != -1 &&
+                getLong(obj, "id_ampu") != ampu.id) {
+                continue;
+            }
+
+            String searchable = (
+                getString(obj, "nama_hari") + " " +
+                getString(obj, "nama_kelas") + " " +
+                getString(obj, "nama_guru") + " " +
+                getString(obj, "nama_mapel") + " " +
+                getString(obj, "waktu_mulai") + " " +
+                getString(obj, "waktu_selesai")
+            ).toLowerCase();
+
+            if (!searchable.contains(keyword)) {
+                continue;
+            }
+
+            visibleRecords.add(obj);
+        }
+
+        int totalPages = getTotalPages();
+
+        if (currentPage >= totalPages) {
+            currentPage = Math.max(0, totalPages - 1);
+        }
+
+        tableModel.setRowCount(0);
+
+        int start = currentPage * PAGE_SIZE;
+        int end = Math.min(start + PAGE_SIZE, visibleRecords.size());
+
+        for (int i = start; i < end; i++) {
+            JsonObject obj = visibleRecords.get(i);
+
+            tableModel.addRow(new Object[]{
+                getString(obj, "nama_hari"),
+                getString(obj, "waktu_mulai"),
+                getString(obj, "waktu_selesai"),
+                getString(obj, "nama_kelas"),
+                getString(obj, "nama_guru"),
+                getString(obj, "nama_mapel")
+            });
+        }
+
+        pagerBar.update(currentPage + 1, totalPages);
+
+        statusLabel.setText(
+            "Menampilkan " + visibleRecords.size() +
+            " jadwal yang sesuai. Maksimal " + PAGE_SIZE +
+            " data per halaman."
+        );
+    }
+
+    private int getTotalPages() {
+        return Math.max(
+            1,
+            (int) Math.ceil(visibleRecords.size() / (double) PAGE_SIZE)
+        );
+    }
+
+    private void showForm(boolean edit) {
+        int selected = table.getSelectedRow();
+
+        if (edit && selected < 0) {
+            JOptionPane.showMessageDialog(
+                this,
+                "Pilih jadwal yang ingin diubah terlebih dahulu."
+            );
+            return;
+        }
+
+        if (hariOptions.isEmpty() || kelasOptions.isEmpty() ||
+            ampuOptions.isEmpty()) {
+            JOptionPane.showMessageDialog(
+                this,
+                "Data Hari, Kelas, atau Pengampu belum tersedia."
+            );
+            return;
+        }
+
+        JsonObject current = edit
+            ? visibleRecords.get(currentPage * PAGE_SIZE + selected)
+            : new JsonObject();
+
+        JComboBox<Choice> hari = new JComboBox<>();
+        JComboBox<Choice> kelas = new JComboBox<>();
+        JComboBox<Choice> ampu = new JComboBox<>();
+
+        hariOptions.forEach(hari::addItem);
+        kelasOptions.forEach(kelas::addItem);
+        ampuOptions.forEach(ampu::addItem);
+
+        selectChoice(hari, getLong(current, "id_hari"));
+        selectChoice(kelas, getLong(current, "id_kelas"));
+        selectChoice(ampu, getLong(current, "id_ampu"));
+
+        JTextField mulai = new JTextField(
+            getString(current, "waktu_mulai"), 12
+        );
+        JTextField selesai = new JTextField(
+            getString(current, "waktu_selesai"), 12
+        );
+
+        JPanel form = new JPanel(new GridBagLayout());
+        form.setBorder(new EmptyBorder(8, 8, 8, 8));
+
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.insets = new Insets(7, 7, 7, 7);
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+        gbc.weightx = 1;
+
+        addFormRow(form, gbc, 0, "Hari", hari);
+        addFormRow(form, gbc, 1, "Jam Mulai (HH:MM)", mulai);
+        addFormRow(form, gbc, 2, "Jam Selesai (HH:MM)", selesai);
+        addFormRow(form, gbc, 3, "Kelas", kelas);
+        addFormRow(form, gbc, 4, "Guru - Mata Pelajaran", ampu);
+
+        int result = JOptionPane.showConfirmDialog(
+            this,
+            form,
+            edit ? "Ubah Jadwal" : "Tambah Jadwal",
+            JOptionPane.OK_CANCEL_OPTION,
+            JOptionPane.PLAIN_MESSAGE
+        );
+
+        if (result != JOptionPane.OK_OPTION) {
+            return;
+        }
+
+        Choice selectedHari = (Choice) hari.getSelectedItem();
+        Choice selectedKelas = (Choice) kelas.getSelectedItem();
+        Choice selectedAmpu = (Choice) ampu.getSelectedItem();
+
+        if (selectedHari == null || selectedKelas == null ||
+            selectedAmpu == null) {
+            JOptionPane.showMessageDialog(
+                this,
+                "Lengkapi semua pilihan jadwal."
+            );
+            return;
+        }
+
+        String waktuMulai = mulai.getText().trim();
+        String waktuSelesai = selesai.getText().trim();
+
+        try {
+            LocalTime start = LocalTime.parse(waktuMulai);
+            LocalTime end = LocalTime.parse(waktuSelesai);
+
+            if (!start.isBefore(end)) {
+                JOptionPane.showMessageDialog(
+                    this,
+                    "Jam selesai harus lebih besar daripada jam mulai."
+                );
+                return;
+            }
+        } catch (DateTimeParseException ex) {
+            JOptionPane.showMessageDialog(
+                this,
+                "Format jam tidak valid. Gunakan HH:MM, contoh 07:00."
+            );
+            return;
+        }
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("id_hari", selectedHari.id);
+        payload.put("id_kelas", selectedKelas.id);
+        payload.put("id_ampu", selectedAmpu.id);
+        payload.put("waktu_mulai", waktuMulai);
+        payload.put("waktu_selesai", waktuSelesai);
+
+        long id = edit ? getLong(current, "id_jadwal") : -1;
+
+        busy = true;
+        statusLabel.setText("Menyimpan jadwal...");
+
+        ApiWorker.execute(() -> edit
+            ? SiejaApi.getInstance().jadwal.update(id, payload)
+            : SiejaApi.getInstance().jadwal.create(payload),
+            data -> {
+                busy = false;
+                JOptionPane.showMessageDialog(
+                    this,
+                    "Jadwal berhasil disimpan."
+                );
+                loadData();
+            },
+            error -> {
+                busy = false;
+                statusLabel.setText("Penyimpanan jadwal gagal.");
+
+                JOptionPane.showMessageDialog(
+                    this,
+                    error.getMessage(),
+                    "Gagal menyimpan",
+                    JOptionPane.ERROR_MESSAGE
+                );
+            }
+        );
+    }
+
+    private void addFormRow(
+        JPanel panel,
+        GridBagConstraints gbc,
+        int row,
+        String label,
+        JComponent component
+    ) {
+        gbc.gridy = row;
+
+        gbc.gridx = 0;
+        gbc.weightx = 0;
+        panel.add(new JLabel(label), gbc);
+
+        gbc.gridx = 1;
+        gbc.weightx = 1;
+        component.setPreferredSize(new Dimension(240, 34));
+        panel.add(component, gbc);
+    }
+
+    private void selectChoice(
+        JComboBox<Choice> combo,
+        long selectedId
+    ) {
+        for (int i = 0; i < combo.getItemCount(); i++) {
+            Choice choice = combo.getItemAt(i);
+
+            if (choice.id == selectedId) {
+                combo.setSelectedIndex(i);
+                return;
+            }
+        }
+    }
+
+    private void deleteSelected() {
+        int selected = table.getSelectedRow();
+
+        if (selected < 0) {
+            JOptionPane.showMessageDialog(
+                this,
+                "Pilih jadwal yang ingin dihapus terlebih dahulu."
+            );
+            return;
+        }
+
+        JsonObject current = visibleRecords.get(
+            currentPage * PAGE_SIZE + selected
+        );
+
+        int confirm = JOptionPane.showConfirmDialog(
+            this,
+            "Yakin ingin menghapus jadwal terpilih?",
+            "Konfirmasi Hapus",
+            JOptionPane.YES_NO_OPTION,
+            JOptionPane.WARNING_MESSAGE
+        );
+
+        if (confirm != JOptionPane.YES_OPTION) {
+            return;
+        }
+
+        long id = getLong(current, "id_jadwal");
+
+        busy = true;
+        statusLabel.setText("Menghapus jadwal...");
+
+        ApiWorker.execute(
+            () -> SiejaApi.getInstance().jadwal.delete(id),
+            data -> {
+                busy = false;
+                JOptionPane.showMessageDialog(
+                    this,
+                    "Jadwal berhasil dihapus."
+                );
+                loadData();
+            },
+            error -> {
+                busy = false;
+                statusLabel.setText("Penghapusan jadwal gagal.");
+
+                JOptionPane.showMessageDialog(
+                    this,
+                    error.getMessage(),
+                    "Gagal menghapus",
+                    JOptionPane.ERROR_MESSAGE
+                );
+            }
+        );
+    }
+
+    private static String getString(JsonObject obj, String key) {
+        if (obj == null || !obj.has(key) || obj.get(key).isJsonNull()) {
+            return "";
+        }
+
+        return obj.get(key).getAsString();
+    }
+
+    private static long getLong(JsonObject obj, String key) {
+        if (obj == null || !obj.has(key) || obj.get(key).isJsonNull()) {
+            return -1;
+        }
+
+        try {
+            return obj.get(key).getAsLong();
+        } catch (Exception ex) {
+            return -1;
+        }
+    }
+
+    private static class Choice {
+        final long id;
+        final String label;
+
+        Choice(long id, String label) {
+            this.id = id;
+            this.label = label;
+        }
+
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    private static class DataBundle {
+        final JsonElement jadwal;
+        final JsonElement hari;
+        final JsonElement kelas;
+        final JsonElement ampu;
+
+        DataBundle(
+            JsonElement jadwal,
+            JsonElement hari,
+            JsonElement kelas,
+            JsonElement ampu
+        ) {
+            this.jadwal = jadwal;
+            this.hari = hari;
+            this.kelas = kelas;
+            this.ampu = ampu;
+        }
     }
 }
