@@ -7,12 +7,26 @@ public class LaporanJadwalPanel extends ModulePagePanel {
         super(
             "Cetak Jadwal per Kelas",
             "Menyiapkan laporan jadwal berdasarkan kelas.",
-            new String[]{"Hari","Mulai","Selesai","Mata Pelajaran","Guru"},
+            new String[]{
+                "Hari",
+                "Mulai",
+                "Selesai",
+                "Mata Pelajaran",
+                "Guru"
+            },
             true,
             null,
             null,
-            new String[]{"nama_hari","waktu_mulai","waktu_selesai","nama_mapel","nama_guru"},
-            "jadwal"
+            new String[]{
+                "nama_hari",
+                "waktu_mulai",
+                "waktu_selesai",
+                "nama_mapel",
+                "nama_guru"
+            },
+            null,
+            "jadwal",
+            true
         );
     }
 }

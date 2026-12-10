@@ -77,6 +77,13 @@ public class ModulePagePanel extends JPanel {
     private String selectedClassName = "";
     private boolean updatingClassSiswaFilter = false;
 
+    // Filter khusus Cetak Jadwal per Kelas
+    private final JComboBox<LookupOption> kelasJadwalFilter =
+        new JComboBox<>();
+    private boolean updatingClassJadwalFilter = false;
+    private Long selectedJadwalClassId = null;
+    private boolean jadwalClassOptionsLoaded = false;
+
     // Filter khusus Ampu Mata Pelajaran
     private final JComboBox<String> guruFilter = new JComboBox<>();
     private final JComboBox<String> mapelFilter = new JComboBox<>();
@@ -464,6 +471,34 @@ public class ModulePagePanel extends JPanel {
             searchWrapper.add(kelasSiswaFilter);
         }
 
+        if (isLaporanJadwal()) {
+            kelasJadwalFilter.setFont(
+                new Font("Segoe UI", Font.PLAIN, 12)
+            );
+            kelasJadwalFilter.setPreferredSize(
+                new Dimension(155, 36)
+            );
+            kelasJadwalFilter.setFocusable(false);
+            kelasJadwalFilter.setToolTipText(
+                "Filter jadwal berdasarkan kelas"
+            );
+
+            kelasJadwalFilter.addActionListener(e -> {
+                if (updatingClassJadwalFilter) return;
+
+                LookupOption selected =
+                    (LookupOption) kelasJadwalFilter.getSelectedItem();
+
+                selectedJadwalClassId =
+                    selected == null ? null : selected.id;
+
+                currentPage = 1;
+                loadData();
+            });
+
+            searchWrapper.add(kelasJadwalFilter);
+        }
+
         searchWrapper.add(search);
 
         toolbar.add(actions, BorderLayout.WEST);
@@ -715,7 +750,7 @@ public class ModulePagePanel extends JPanel {
         setStatus("Memuat data dari Application Tier...");
         ApiWorker.execute(() -> {
             if (reportEndpoint != null) {
-                if (reportEndpoint.equals("jadwal")) return SiejaApi.getInstance().laporan.jadwalKelas(null);
+                if (reportEndpoint.equals("jadwal")) return SiejaApi.getInstance().laporan.jadwalKelas(selectedJadwalClassId);
                 if (reportEndpoint.equals("nilai")) return SiejaApi.getInstance().laporan.nilaiSiswa(null, null);
             }
             return SiejaApi.getInstance().client.get(endpoint);
@@ -747,6 +782,10 @@ public class ModulePagePanel extends JPanel {
                 refreshLaporanSiswaClassOptions();
             }
 
+            if (isLaporanJadwal() && !jadwalClassOptionsLoaded) {
+                refreshLaporanJadwalClassOptions();
+            }
+
             if (paginationEnabled) {
                 currentPage = 1;
                 refreshPagination();
@@ -764,6 +803,12 @@ public class ModulePagePanel extends JPanel {
             && paginationEnabled
             && "/api/siswa".equals(endpoint)
             && "Cetak Daftar Siswa".equals(title);
+    }
+
+    private boolean isLaporanJadwal() {
+        return reportMode
+            && "jadwal".equals(reportEndpoint)
+            && "Cetak Jadwal per Kelas".equals(title);
     }
 
     private boolean isKelasForm() {
@@ -900,6 +945,100 @@ public class ModulePagePanel extends JPanel {
                 updatingClassSiswaFilter = false;
                 setStatus(
                     "Gagal memuat daftar kelas: "
+                    + error.getMessage()
+                );
+            }
+        );
+    }
+
+    private void refreshLaporanJadwalClassOptions() {
+        if (!isLaporanJadwal()) return;
+
+        Long oldClassId = selectedJadwalClassId;
+        updatingClassJadwalFilter = true;
+
+        setStatus("Memuat pilihan kelas jadwal...");
+
+        ApiWorker.execute(
+            () -> {
+                JsonElement data = SiejaApi.getInstance()
+                    .client.get("/api/kelas");
+
+                if (data == null || !data.isJsonArray()) {
+                    throw new IllegalStateException(
+                        "Format daftar kelas dari API tidak valid."
+                    );
+                }
+
+                return data.getAsJsonArray();
+            },
+            data -> {
+                List<LookupOption> daftarKelas = new ArrayList<>();
+
+                for (JsonElement item : data) {
+                    if (!item.isJsonObject()) continue;
+
+                    JsonObject kelas = item.getAsJsonObject();
+
+                    if (!kelas.has("id_kelas")
+                            || !kelas.has("nama")
+                            || kelas.get("id_kelas").isJsonNull()
+                            || kelas.get("nama").isJsonNull()) {
+                        continue;
+                    }
+
+                    long id = kelas.get("id_kelas").getAsLong();
+                    String nama = kelas.get("nama")
+                        .getAsString().trim();
+
+                    if (id > 0 && !nama.isEmpty()) {
+                        daftarKelas.add(new LookupOption(id, nama));
+                    }
+                }
+
+                daftarKelas.sort(
+                    (a, b) -> String.CASE_INSENSITIVE_ORDER.compare(
+                        a.nama, b.nama
+                    )
+                );
+
+                kelasJadwalFilter.removeAllItems();
+                kelasJadwalFilter.addItem(
+                    new LookupOption(null, "Semua Kelas")
+                );
+
+                LookupOption pilihanLama = null;
+
+                for (LookupOption option : daftarKelas) {
+                    kelasJadwalFilter.addItem(option);
+
+                    if (oldClassId != null
+                            && oldClassId.equals(option.id)) {
+                        pilihanLama = option;
+                    }
+                }
+
+                if (pilihanLama != null) {
+                    kelasJadwalFilter.setSelectedItem(pilihanLama);
+                    selectedJadwalClassId = pilihanLama.id;
+                } else {
+                    kelasJadwalFilter.setSelectedIndex(0);
+                    selectedJadwalClassId = null;
+                }
+
+                updatingClassJadwalFilter = false;
+                jadwalClassOptionsLoaded = true;
+
+                setStatus(
+                    "Berhasil memuat " + daftarKelas.size()
+                    + " pilihan kelas jadwal."
+                );
+            },
+            error -> {
+                updatingClassJadwalFilter = false;
+
+                setStatus(
+                    "Gagal memuat pilihan kelas jadwal: "
                     + error.getMessage()
                 );
             }
