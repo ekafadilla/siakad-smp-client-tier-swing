@@ -72,6 +72,11 @@ public class ModulePagePanel extends JPanel {
     private RowFilter<DefaultTableModel, Integer> searchFilter;
     private String selectedLevel = "";
 
+    // Filter khusus Cetak Daftar Siswa
+    private final JComboBox<String> kelasSiswaFilter = new JComboBox<>();
+    private String selectedClassName = "";
+    private boolean updatingClassSiswaFilter = false;
+
     // Filter khusus Ampu Mata Pelajaran
     private final JComboBox<String> guruFilter = new JComboBox<>();
     private final JComboBox<String> mapelFilter = new JComboBox<>();
@@ -435,6 +440,30 @@ public class ModulePagePanel extends JPanel {
             searchWrapper.add(mapelFilter);
         }
 
+        if (isLaporanSiswa()) {
+            kelasSiswaFilter.addItem("Semua Kelas");
+            kelasSiswaFilter.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+            kelasSiswaFilter.setPreferredSize(new Dimension(135, 36));
+            kelasSiswaFilter.setFocusable(false);
+            kelasSiswaFilter.setToolTipText("Filter berdasarkan kelas");
+
+            kelasSiswaFilter.addActionListener(e -> {
+                if (updatingClassSiswaFilter) return;
+
+                String selected =
+                    (String) kelasSiswaFilter.getSelectedItem();
+
+                selectedClassName =
+                    selected == null || "Semua Kelas".equals(selected)
+                        ? "" : selected;
+
+                currentPage = 1;
+                refreshPagination();
+            });
+
+            searchWrapper.add(kelasSiswaFilter);
+        }
+
         searchWrapper.add(search);
 
         toolbar.add(actions, BorderLayout.WEST);
@@ -546,6 +575,16 @@ public class ModulePagePanel extends JPanel {
                             || selectedMapelName.equalsIgnoreCase(namaMapel);
 
                         return matchesSearch && matchesGuru && matchesMapel;
+                    }
+
+                    if (isLaporanSiswa()) {
+                        String namaKelas =
+                            String.valueOf(entry.getValue(2)).trim();
+
+                        boolean matchesKelas = selectedClassName.isEmpty()
+                            || selectedClassName.equalsIgnoreCase(namaKelas);
+
+                        return matchesSearch && matchesKelas;
                     }
 
                     if (!isKelasForm()) {
@@ -704,6 +743,10 @@ public class ModulePagePanel extends JPanel {
                 refreshAmpuFilterOptions();
             }
 
+            if (isLaporanSiswa()) {
+                refreshLaporanSiswaClassOptions();
+            }
+
             if (paginationEnabled) {
                 currentPage = 1;
                 refreshPagination();
@@ -714,6 +757,13 @@ public class ModulePagePanel extends JPanel {
             setStatus("Gagal memuat data: " + error.getMessage());
             JOptionPane.showMessageDialog(this, error.getMessage(), "Kesalahan API", JOptionPane.ERROR_MESSAGE);
         });
+    }
+
+    private boolean isLaporanSiswa() {
+        return reportMode
+            && paginationEnabled
+            && "/api/siswa".equals(endpoint)
+            && "Cetak Daftar Siswa".equals(title);
     }
 
     private boolean isKelasForm() {
@@ -772,6 +822,88 @@ public class ModulePagePanel extends JPanel {
         selectedMapelName = oldMapel;
 
         updatingAmpuFilters = false;
+    }
+
+    private void refreshLaporanSiswaClassOptions() {
+        if (!isLaporanSiswa()) return;
+
+        String oldClass = selectedClassName;
+
+        setStatus("Memuat daftar kelas...");
+
+        ApiWorker.execute(
+            () -> {
+                JsonElement data = SiejaApi.getInstance()
+                    .client.get("/api/kelas");
+
+                if (data == null || !data.isJsonArray()) {
+                    throw new IllegalStateException(
+                        "Format daftar kelas dari API tidak valid."
+                    );
+                }
+
+                return data.getAsJsonArray();
+            },
+            data -> {
+                updatingClassSiswaFilter = true;
+
+                java.util.Set<String> daftarKelas =
+                    new java.util.TreeSet<>(
+                        String.CASE_INSENSITIVE_ORDER
+                    );
+
+                for (JsonElement item : data) {
+                    if (!item.isJsonObject()) continue;
+
+                    JsonObject kelas = item.getAsJsonObject();
+
+                    if (!kelas.has("nama")
+                            || kelas.get("nama").isJsonNull()) {
+                        continue;
+                    }
+
+                    String nama = kelas.get("nama")
+                        .getAsString().trim();
+
+                    if (!nama.isEmpty()) {
+                        daftarKelas.add(nama);
+                    }
+                }
+
+                kelasSiswaFilter.removeAllItems();
+                kelasSiswaFilter.addItem("Semua Kelas");
+
+                for (String nama : daftarKelas) {
+                    kelasSiswaFilter.addItem(nama);
+                }
+
+                if (!oldClass.isEmpty()
+                        && daftarKelas.contains(oldClass)) {
+                    kelasSiswaFilter.setSelectedItem(oldClass);
+                    selectedClassName = oldClass;
+                } else {
+                    kelasSiswaFilter.setSelectedIndex(0);
+                    selectedClassName = "";
+                }
+
+                updatingClassSiswaFilter = false;
+
+                currentPage = 1;
+                refreshPagination();
+
+                setStatus(
+                    "Berhasil memuat " + daftarKelas.size()
+                    + " pilihan kelas."
+                );
+            },
+            error -> {
+                updatingClassSiswaFilter = false;
+                setStatus(
+                    "Gagal memuat daftar kelas: "
+                    + error.getMessage()
+                );
+            }
+        );
     }
 
     private void showForm(boolean edit) {

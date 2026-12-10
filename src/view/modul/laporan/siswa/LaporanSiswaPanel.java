@@ -7,12 +7,14 @@ public class LaporanSiswaPanel extends ModulePagePanel {
         super(
             "Cetak Daftar Siswa",
             "Menyiapkan laporan daftar siswa dengan filter kelas.",
-            new String[]{"NISN","Nama Siswa","ID Kelas"},
+            new String[]{"NISN", "Nama Siswa", "Nama Kelas"},
             true,
             "/api/siswa",
             "id_siswa",
-            new String[]{"nisn","nama","id_kelas"},
-            null
+            new String[]{"nisn", "nama", "nama_kelas"},
+            null,
+            null,
+            true
         );
     }
 }
