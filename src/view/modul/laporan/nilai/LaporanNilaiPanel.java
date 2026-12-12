@@ -6,13 +6,16 @@ public class LaporanNilaiPanel extends ModulePagePanel {
     public LaporanNilaiPanel() {
         super(
             "Cetak Nilai per Siswa",
-            "Menyiapkan laporan nilai berdasarkan kelas dan mapel.",
-            new String[]{"Siswa","Mata Pelajaran","Tugas","UTS","UAS","Nilai Akhir"},
+            "Pilih siswa untuk melihat seluruh nilai dari semua mata pelajaran.",
+            new String[]{"Nama Siswa", "Kelas"},
             true,
             null,
             null,
-            new String[]{"nama_siswa","nama_mapel","nilai_tugas","nilai_uts","nilai_uas","nilai_akhir"},
-            "nilai"
+            new String[]{"nama_siswa","nama_kelas"},
+            null,
+            "nilai",
+            true
         );
     }
 }
+

@@ -12,6 +12,7 @@ view\modul\akademik\jadwal\KelolaJadwalPanel.class
 view\modul\guru\KelolaGuruPanel$1.class
 view\modul\guru\KelolaGuruPanel$4.class
 worker\mapel\UpdateMapelWorker.class
+view\components\ModulePagePanel$12.class
 worker\kelas\SaveKelasWorker.class
 controller\CrudController.class
 model\Siswa.class
@@ -54,6 +55,7 @@ api\MapelApiClient.class
 worker\siswa\UpdateSiswaWorker.class
 view\modul\siswa\KelolaSiswaPanel$5.class
 api\ResourceApiClient.class
+view\components\ModulePagePanel$10.class
 worker\guru\DeleteGuruWorker.class
 worker\jadwal\LoadJadwalWorker.class
 worker\nilai\UpdateNilaiSiswaWorker.class
@@ -92,6 +94,7 @@ model\MenuItem.class
 controller\KelasController.class
 view\components\ModulePagePanel$7.class
 view\menu\HamburgerButton.class
+view\components\ModulePagePanel$11.class
 worker\hari\DeleteHariWorker.class
 view\modul\siswa\KelolaSiswaPanel$3.class
 api\GuruApiClient.class

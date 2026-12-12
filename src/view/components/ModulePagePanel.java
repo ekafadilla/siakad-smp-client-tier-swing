@@ -1,6 +1,16 @@
 package view.components;
 
+import javax.swing.BoxLayout;
+import java.awt.Component;
+import java.awt.Graphics2D;
+import java.awt.print.PrinterJob;
+import java.awt.print.PageFormat;
+import java.awt.print.Printable;
+
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
+import java.awt.GridLayout;
+import java.awt.Insets;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
@@ -54,6 +64,13 @@ public class ModulePagePanel extends JPanel {
     private static final Color SELECTED = new Color(229, 239, 255);
     private static final Color HEADER = new Color(35, 75, 135);
 
+    private JPanel contentCards;
+    private JPanel studentListBody;
+    private CardLayout contentCardLayout;
+    private javax.swing.table.DefaultTableModel studentDetailModel;
+    private JTable studentDetailTable;
+    private String selectedDetailStudentName = "";
+    private String selectedDetailClassName = "";
     private final String title;
     private final boolean reportMode;
     private final DefaultTableModel tableModel;
@@ -66,10 +83,12 @@ public class ModulePagePanel extends JPanel {
     private final String[] editKeys;
     private final String reportEndpoint;
     private final List<JsonObject> records = new ArrayList<>();
+    private final List<Long> displayedStudentIds = new ArrayList<>();
     private boolean busy = false;
     private final boolean paginationEnabled;
     private final PagerBar pagerBar;
     private RowFilter<DefaultTableModel, Integer> searchFilter;
+    private String currentSearchText = "";
     private String selectedLevel = "";
 
     // Filter khusus Cetak Daftar Siswa
@@ -83,6 +102,15 @@ public class ModulePagePanel extends JPanel {
     private boolean updatingClassJadwalFilter = false;
     private Long selectedJadwalClassId = null;
     private boolean jadwalClassOptionsLoaded = false;
+
+    // Filter khusus Cetak Nilai per Siswa
+    private final JComboBox<LookupOption> kelasNilaiFilter =
+        new JComboBox<>();
+
+    private Long selectedNilaiClassId = null;
+
+    private boolean updatingNilaiFilters = false;
+    private boolean nilaiFilterOptionsLoaded = false;
 
     // Filter khusus Ampu Mata Pelajaran
     private final JComboBox<String> guruFilter = new JComboBox<>();
@@ -219,6 +247,35 @@ public class ModulePagePanel extends JPanel {
         sorter = new TableRowSorter<>(tableModel);
         table.setRowSorter(sorter);
 
+        if (isLaporanNilai()) {
+            table.addMouseListener(new java.awt.event.MouseAdapter() {
+                @Override
+                public void mouseClicked(java.awt.event.MouseEvent e) {
+                    if (e.getClickCount() != 2
+                            || !javax.swing.SwingUtilities.isLeftMouseButton(e)) {
+                        return;
+                    }
+
+                    int viewRow = table.rowAtPoint(e.getPoint());
+
+                    if (viewRow < 0) return;
+
+                    int modelRow = table.convertRowIndexToModel(viewRow);
+
+                    if (modelRow < 0
+                            || modelRow >= displayedStudentIds.size()) {
+                        return;
+                    }
+
+                    showStudentGrades(displayedStudentIds.get(modelRow));
+                }
+            });
+
+            table.setToolTipText(
+                "Klik dua kali nama siswa untuk melihat seluruh nilainya."
+            );
+        }
+
         JPanel body = new JPanel(new BorderLayout(0, 12));
         body.setOpaque(false);
         body.add(createToolbar(), BorderLayout.NORTH);
@@ -247,7 +304,15 @@ public class ModulePagePanel extends JPanel {
             body.add(status, BorderLayout.SOUTH);
         }
 
-        add(body, BorderLayout.CENTER);
+        studentListBody = body;
+
+        contentCardLayout = new CardLayout();
+        contentCards = new JPanel(contentCardLayout);
+        contentCards.setOpaque(false);
+
+        contentCards.add(studentListBody, "DAFTAR_SISWA");
+
+        add(contentCards, BorderLayout.CENTER);
         if (endpoint != null || reportEndpoint != null) {
             javax.swing.SwingUtilities.invokeLater(this::loadData);
         }
@@ -346,6 +411,7 @@ public class ModulePagePanel extends JPanel {
         search.getDocument().addDocumentListener(new DocumentListener() {
             private void applyFilter() {
                 String value = search.getText().trim();
+                currentSearchText = value;
 
                 searchFilter = value.isEmpty()
                     ? null
@@ -469,6 +535,37 @@ public class ModulePagePanel extends JPanel {
             });
 
             searchWrapper.add(kelasSiswaFilter);
+        }
+
+        if (isLaporanNilai()) {
+            kelasNilaiFilter.setFont(
+                new Font("Segoe UI", Font.PLAIN, 12)
+            );
+            kelasNilaiFilter.setPreferredSize(
+                new Dimension(145, 36)
+            );
+            kelasNilaiFilter.setFocusable(false);
+            kelasNilaiFilter.setToolTipText(
+                "Filter laporan berdasarkan kelas"
+            );
+
+
+            kelasNilaiFilter.addActionListener(e -> {
+                if (updatingNilaiFilters) return;
+
+                LookupOption selected =
+                    (LookupOption) kelasNilaiFilter.getSelectedItem();
+
+                selectedNilaiClassId =
+                    selected == null ? null : selected.id;
+
+                currentPage = 1;
+                loadData();
+            });
+
+
+            searchWrapper.add(kelasNilaiFilter);
+
         }
 
         if (isLaporanJadwal()) {
@@ -742,35 +839,101 @@ public class ModulePagePanel extends JPanel {
 
     private void loadData() {
         if (busy) return;
+
         if (endpoint == null && reportEndpoint == null) {
             setStatus("Endpoint API belum dikonfigurasi.");
             return;
         }
+
+        if (isLaporanNilai() && !nilaiFilterOptionsLoaded) {
+            refreshLaporanNilaiFilterOptions();
+            return;
+        }
+
         busy = true;
         setStatus("Memuat data dari Application Tier...");
+
         ApiWorker.execute(() -> {
             if (reportEndpoint != null) {
-                if (reportEndpoint.equals("jadwal")) return SiejaApi.getInstance().laporan.jadwalKelas(selectedJadwalClassId);
-                if (reportEndpoint.equals("nilai")) return SiejaApi.getInstance().laporan.nilaiSiswa(null, null);
+                if (reportEndpoint.equals("jadwal")) {
+                    return SiejaApi.getInstance().laporan
+                        .jadwalKelas(selectedJadwalClassId);
+                }
+
+                if (reportEndpoint.equals("nilai")) {
+                    return SiejaApi.getInstance().laporan.nilaiSiswa(
+                        selectedNilaiClassId,
+                        null
+                    );
+                }
             }
+
             return SiejaApi.getInstance().client.get(endpoint);
         }, data -> {
             busy = false;
             records.clear();
+            displayedStudentIds.clear();
             tableModel.setRowCount(0);
+
             if (data != null && data.isJsonArray()) {
                 JsonArray arr = data.getAsJsonArray();
-                for (JsonElement el : arr) {
-                    if (!el.isJsonObject()) continue;
-                    JsonObject obj = el.getAsJsonObject();
-                    records.add(obj);
-                    Object[] row = new Object[tableModel.getColumnCount()];
-                    for (int i=0; i<row.length; i++) {
-                        String key = i < fieldKeys.length ? fieldKeys[i] : null;
-                        row[i] = key != null && obj.has(key) && !obj.get(key).isJsonNull()
-                            ? obj.get(key).getAsString() : "";
+
+                if (isLaporanNilai()) {
+                    Map<Long, JsonObject> siswaUnik = new LinkedHashMap<>();
+
+                    for (JsonElement el : arr) {
+                        if (!el.isJsonObject()) continue;
+
+                        JsonObject obj = el.getAsJsonObject();
+                        records.add(obj);
+
+                        if (!obj.has("id_siswa")
+                                || obj.get("id_siswa").isJsonNull()) {
+                            continue;
+                        }
+
+                        long idSiswa = obj.get("id_siswa").getAsLong();
+
+                        if (idSiswa > 0) {
+                            siswaUnik.putIfAbsent(idSiswa, obj);
+                        }
                     }
-                    tableModel.addRow(row);
+
+                    for (Map.Entry<Long, JsonObject> entry : siswaUnik.entrySet()) {
+                        JsonObject siswa = entry.getValue();
+
+                        displayedStudentIds.add(entry.getKey());
+
+                        tableModel.addRow(new Object[]{
+                            siswa.has("nama_siswa")
+                                && !siswa.get("nama_siswa").isJsonNull()
+                                    ? siswa.get("nama_siswa").getAsString() : "",
+                            siswa.has("nama_kelas")
+                                && !siswa.get("nama_kelas").isJsonNull()
+                                    ? siswa.get("nama_kelas").getAsString() : ""
+                        });
+                    }
+                } else {
+                    for (JsonElement el : arr) {
+                        if (!el.isJsonObject()) continue;
+
+                        JsonObject obj = el.getAsJsonObject();
+                        records.add(obj);
+
+                        Object[] row = new Object[tableModel.getColumnCount()];
+
+                        for (int i = 0; i < row.length; i++) {
+                            String key = i < fieldKeys.length
+                                ? fieldKeys[i] : null;
+
+                            row[i] = key != null
+                                    && obj.has(key)
+                                    && !obj.get(key).isJsonNull()
+                                ? obj.get(key).getAsString() : "";
+                        }
+
+                        tableModel.addRow(row);
+                    }
                 }
             }
 
@@ -790,14 +953,26 @@ public class ModulePagePanel extends JPanel {
                 currentPage = 1;
                 refreshPagination();
             }
-            setStatus("Berhasil memuat " + records.size() + " data dari Application Tier.");
+
+            setStatus(
+                isLaporanNilai()
+                    ? "Berhasil memuat " + displayedStudentIds.size()
+                        + " siswa unik dari " + records.size() + " data nilai."
+                    : "Berhasil memuat " + records.size()
+                        + " data dari Application Tier."
+            );
         }, error -> {
             busy = false;
             setStatus("Gagal memuat data: " + error.getMessage());
-            JOptionPane.showMessageDialog(this, error.getMessage(), "Kesalahan API", JOptionPane.ERROR_MESSAGE);
+
+            JOptionPane.showMessageDialog(
+                this,
+                error.getMessage(),
+                "Kesalahan API",
+                JOptionPane.ERROR_MESSAGE
+            );
         });
     }
-
     private boolean isLaporanSiswa() {
         return reportMode
             && paginationEnabled
@@ -809,6 +984,12 @@ public class ModulePagePanel extends JPanel {
         return reportMode
             && "jadwal".equals(reportEndpoint)
             && "Cetak Jadwal per Kelas".equals(title);
+    }
+
+    private boolean isLaporanNilai() {
+        return reportMode
+            && "nilai".equals(reportEndpoint)
+            && "Cetak Nilai per Siswa".equals(title);
     }
 
     private boolean isKelasForm() {
@@ -951,6 +1132,98 @@ public class ModulePagePanel extends JPanel {
         );
     }
 
+    private void refreshLaporanNilaiFilterOptions() {
+        if (!isLaporanNilai() || nilaiFilterOptionsLoaded) {
+            return;
+        }
+
+        updatingNilaiFilters = true;
+        busy = true;
+
+        ApiWorker.execute(
+            () -> {
+                JsonElement kelasData = SiejaApi.getInstance()
+                    .client.get("/api/kelas");
+
+                if (kelasData == null || !kelasData.isJsonArray()) {
+                    throw new IllegalStateException(
+                        "Format daftar kelas tidak valid."
+                    );
+                }
+
+                return kelasData.getAsJsonArray();
+            },
+            data -> {
+                List<LookupOption> daftarKelas = new ArrayList<>();
+
+                for (JsonElement item : data) {
+                    if (!item.isJsonObject()) continue;
+
+                    JsonObject obj = item.getAsJsonObject();
+
+                    if (!obj.has("id_kelas") || !obj.has("nama")
+                            || obj.get("id_kelas").isJsonNull()
+                            || obj.get("nama").isJsonNull()) {
+                        continue;
+                    }
+
+                    long id = obj.get("id_kelas").getAsLong();
+                    String nama = obj.get("nama").getAsString().trim();
+
+                    if (id > 0 && !nama.isEmpty()) {
+                        daftarKelas.add(new LookupOption(id, nama));
+                    }
+                }
+
+                daftarKelas.sort((a, b) ->
+                    String.CASE_INSENSITIVE_ORDER.compare(a.nama, b.nama)
+                );
+
+                kelasNilaiFilter.removeAllItems();
+                kelasNilaiFilter.addItem(
+                    new LookupOption(null, "Semua Kelas")
+                );
+
+                LookupOption pilihanKelas = null;
+
+                for (LookupOption option : daftarKelas) {
+                    kelasNilaiFilter.addItem(option);
+
+                    if (selectedNilaiClassId != null
+                            && selectedNilaiClassId.equals(option.id)) {
+                        pilihanKelas = option;
+                    }
+                }
+
+                kelasNilaiFilter.setSelectedItem(
+                    pilihanKelas == null
+                        ? kelasNilaiFilter.getItemAt(0)
+                        : pilihanKelas
+                );
+
+                selectedNilaiClassId =
+                    pilihanKelas == null ? null : pilihanKelas.id;
+
+                updatingNilaiFilters = false;
+                nilaiFilterOptionsLoaded = true;
+                busy = false;
+
+                setStatus(
+                    "Pilihan filter berhasil dimuat: "
+                    + daftarKelas.size() + " kelas."
+                );
+
+                loadData();
+            },
+            error -> {
+                updatingNilaiFilters = false;
+                busy = false;
+                setStatus(
+                    "Gagal memuat daftar kelas: " + error.getMessage()
+                );
+            }
+        );
+    }
     private void refreshLaporanJadwalClassOptions() {
         if (!isLaporanJadwal()) return;
 
@@ -1467,6 +1740,625 @@ public class ModulePagePanel extends JPanel {
             return nama;
         }
     }
+    private void showStudentGrades(Long idSiswa) {
+        if (idSiswa == null) return;
+
+        studentDetailModel = new javax.swing.table.DefaultTableModel(
+            new Object[]{
+                "Mata Pelajaran",
+                "Tugas",
+                "UTS",
+                "UAS",
+                "Nilai Akhir"
+            },
+            0
+        ) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+
+        selectedDetailStudentName = "Siswa";
+        selectedDetailClassName = "";
+
+        double totalNilai = 0;
+        int jumlahNilai = 0;
+
+        for (JsonObject obj : records) {
+            if (!obj.has("id_siswa") || obj.get("id_siswa").isJsonNull()) {
+                continue;
+            }
+
+            if (obj.get("id_siswa").getAsLong() != idSiswa.longValue()) {
+                continue;
+            }
+
+            if (obj.has("nama_siswa") && !obj.get("nama_siswa").isJsonNull()) {
+                selectedDetailStudentName = obj.get("nama_siswa").getAsString();
+            }
+
+            if (obj.has("nama_kelas") && !obj.get("nama_kelas").isJsonNull()) {
+                selectedDetailClassName = obj.get("nama_kelas").getAsString();
+            }
+
+            String nilaiAkhir = obj.has("nilai_akhir") && !obj.get("nilai_akhir").isJsonNull()
+                ? obj.get("nilai_akhir").getAsString()
+                : "";
+
+            if (!nilaiAkhir.trim().isEmpty()) {
+                try {
+                    totalNilai += Double.parseDouble(nilaiAkhir);
+                    jumlahNilai++;
+                } catch (NumberFormatException ignored) {
+                    // Nilai yang tidak valid tidak dihitung.
+                }
+            }
+
+            studentDetailModel.addRow(new Object[]{
+                obj.has("nama_mapel") && !obj.get("nama_mapel").isJsonNull()
+                    ? obj.get("nama_mapel").getAsString() : "-",
+                obj.has("nilai_tugas") && !obj.get("nilai_tugas").isJsonNull()
+                    ? obj.get("nilai_tugas").getAsString() : "-",
+                obj.has("nilai_uts") && !obj.get("nilai_uts").isJsonNull()
+                    ? obj.get("nilai_uts").getAsString() : "-",
+                obj.has("nilai_uas") && !obj.get("nilai_uas").isJsonNull()
+                    ? obj.get("nilai_uas").getAsString() : "-",
+                nilaiAkhir.isEmpty() ? "-" : nilaiAkhir
+            });
+        }
+
+        if (studentDetailModel.getRowCount() == 0) {
+            JOptionPane.showMessageDialog(
+                this,
+                "Data nilai siswa tidak ditemukan.",
+                "Detail Nilai",
+                JOptionPane.INFORMATION_MESSAGE
+            );
+            return;
+        }
+
+        double rataRata = jumlahNilai > 0 ? totalNilai / jumlahNilai : 0;
+
+        java.text.DecimalFormat formatNilai =
+            new java.text.DecimalFormat("0.00");
+
+        JPanel detailPanel = new JPanel(new BorderLayout(0, 18));
+        detailPanel.setOpaque(false);
+        detailPanel.setBorder(
+            javax.swing.BorderFactory.createEmptyBorder(8, 4, 8, 4)
+        );
+
+        // Header ringkas
+        JPanel headerPanel = new JPanel(new BorderLayout(10, 0));
+        headerPanel.setOpaque(false);
+
+        JButton btnKembali = new JButton("Kembali");
+        btnKembali.setFont(new Font("Segoe UI", Font.PLAIN, 11));
+        btnKembali.setFocusPainted(false);
+        btnKembali.setMargin(new Insets(5, 10, 5, 10));
+        btnKembali.addActionListener(e ->
+            contentCardLayout.show(contentCards, "DAFTAR_SISWA")
+        );
+
+        JLabel titleLabel = new JLabel("RAPOR NILAI SISWA");
+        titleLabel.setFont(new Font("Segoe UI", Font.BOLD, 15));
+        titleLabel.setForeground(PRIMARY_DARK);
+
+        headerPanel.add(btnKembali, BorderLayout.WEST);
+        headerPanel.add(titleLabel, BorderLayout.CENTER);
+
+        // Identitas dan ringkasan dalam satu baris
+        JPanel topInfoPanel = new JPanel(new GridLayout(1, 4, 12, 0));
+        topInfoPanel.setOpaque(true);
+        topInfoPanel.setBackground(SURFACE);
+        topInfoPanel.setBorder(
+            BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER),
+                BorderFactory.createEmptyBorder(7, 12, 7, 12)
+            )
+        );
+
+        JLabel namaLabel = new JLabel(
+            "<html><span style='color:#7D899A;font-size:10px'>NAMA SISWA</span> "
+            + "<b>" + escapeHtml(selectedDetailStudentName) + "</b></html>"
+        );
+        namaLabel.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+
+        JLabel kelasLabel = new JLabel(
+            "<html><span style='color:#7D899A;font-size:10px'>KELAS</span> "
+            + "<b>" + escapeHtml(selectedDetailClassName) + "</b></html>"
+        );
+        kelasLabel.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+
+        JLabel averageLabel = new JLabel(
+            "<html><span style='color:#7D899A;font-size:10px'>RATA-RATA</span> "
+            + "<b style='color:#1E4E9B'>" + formatNilai.format(rataRata) + "</b></html>"
+        );
+        averageLabel.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+
+        JLabel subjectLabel = new JLabel(
+            "<html><span style='color:#7D899A;font-size:10px'>JUMLAH MAPEL</span> "
+            + "<b>" + studentDetailModel.getRowCount() + "</b></html>"
+        );
+        subjectLabel.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+
+        topInfoPanel.add(namaLabel);
+        topInfoPanel.add(kelasLabel);
+        topInfoPanel.add(averageLabel);
+        topInfoPanel.add(subjectLabel);
+        // Tabel nilai
+        studentDetailTable = new JTable(studentDetailModel);
+        studentDetailTable.setRowHeight(27);
+        studentDetailTable.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        studentDetailTable.setAutoCreateRowSorter(true);
+        studentDetailTable.getTableHeader().setFont(
+            new Font("Segoe UI", Font.BOLD, 13)
+        );
+        studentDetailTable.getTableHeader().setBackground(HEADER);
+        studentDetailTable.getTableHeader().setForeground(Color.WHITE);
+        studentDetailTable.getTableHeader().setPreferredSize(new Dimension(0, 36));
+        studentDetailTable.getTableHeader().setDefaultRenderer(
+            new javax.swing.table.DefaultTableCellRenderer() {
+                @Override
+                public java.awt.Component getTableCellRendererComponent(
+                    JTable table, Object value, boolean selected,
+                    boolean focus, int row, int column
+                ) {
+                    JLabel label = (JLabel) super.getTableCellRendererComponent(
+                        table, value, selected, focus, row, column
+                    );
+                    label.setFont(new Font("Segoe UI", Font.BOLD, 13));
+                    label.setForeground(Color.WHITE);
+                    label.setBackground(HEADER);
+                    label.setHorizontalAlignment(SwingConstants.CENTER);
+                    label.setBorder(BorderFactory.createEmptyBorder(0, 5, 0, 5));
+                    return label;
+                }
+            }
+        );
+
+        javax.swing.table.DefaultTableCellRenderer centerRenderer =
+            new javax.swing.table.DefaultTableCellRenderer();
+        centerRenderer.setHorizontalAlignment(SwingConstants.CENTER);
+
+        for (int column = 0; column < studentDetailTable.getColumnCount(); column++) {
+            studentDetailTable.getColumnModel()
+                .getColumn(column).setCellRenderer(centerRenderer);
+        }
+
+        studentDetailTable.setSelectionBackground(SELECTED);
+        studentDetailTable.setGridColor(BORDER);
+
+        JScrollPane detailScroll = new JScrollPane(studentDetailTable);
+        detailScroll.setBorder(
+            javax.swing.BorderFactory.createLineBorder(BORDER)
+        );
+
+        JPanel tableSection = new JPanel(new BorderLayout(0, 10));
+        tableSection.setOpaque(false);
+
+        JLabel tableTitle = new JLabel("Rincian Nilai Mata Pelajaran");
+        tableTitle.setFont(new Font("Segoe UI", Font.BOLD, 13));
+        tableTitle.setForeground(TEXT);
+
+        tableSection.add(tableTitle, BorderLayout.NORTH);
+        tableSection.add(detailScroll, BorderLayout.CENTER);
+
+        // Tombol ekspor dan cetak
+        JPanel actionPanel = new JPanel(new java.awt.FlowLayout(
+            java.awt.FlowLayout.RIGHT, 8, 0
+        ));
+        actionPanel.setOpaque(false);
+
+        JButton btnExport = new JButton("Ekspor CSV");
+        btnExport.setFocusPainted(false);
+        btnExport.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        btnExport.addActionListener(e -> exportStudentGradesCsv());
+
+        JButton btnPrint = new JButton("Cetak / Simpan PDF");
+        btnPrint.setFocusPainted(false);
+        btnPrint.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        btnPrint.addActionListener(e -> cetakRaporLengkap(rataRata));
+        actionPanel.add(btnExport);
+        actionPanel.add(btnPrint);
+
+        JPanel centerPanel = new JPanel(new BorderLayout(0, 7));
+        centerPanel.setOpaque(false);
+
+        centerPanel.add(topInfoPanel, BorderLayout.NORTH);
+        centerPanel.add(tableSection, BorderLayout.CENTER);
+
+        detailPanel.add(headerPanel, BorderLayout.NORTH);
+        detailPanel.add(centerPanel, BorderLayout.CENTER);
+        detailPanel.add(actionPanel, BorderLayout.SOUTH);
+        contentCards.add(detailPanel, "DETAIL_SISWA");
+        contentCardLayout.show(contentCards, "DETAIL_SISWA");
+        contentCards.revalidate();
+        contentCards.repaint();
+    }
+
+    private JPanel createStudentSummaryCard(
+        String title,
+        String value,
+        String description
+    ) {
+        JPanel card = new JPanel();
+        card.setLayout(new javax.swing.BoxLayout(
+            card, javax.swing.BoxLayout.Y_AXIS
+        ));
+        card.setBackground(SURFACE);
+        card.setBorder(
+            javax.swing.BorderFactory.createCompoundBorder(
+                javax.swing.BorderFactory.createLineBorder(BORDER),
+                javax.swing.BorderFactory.createEmptyBorder(9, 14, 9, 14)
+            )
+        );
+
+        JLabel titleLabel = new JLabel(title);
+        titleLabel.setFont(new Font("Segoe UI", Font.BOLD, 10));
+        titleLabel.setForeground(MUTED);
+
+        JLabel valueLabel = new JLabel(value);
+        valueLabel.setFont(new Font("Segoe UI", Font.BOLD, 19));
+        valueLabel.setForeground(PRIMARY);
+
+        JLabel descriptionLabel = new JLabel(description);
+        descriptionLabel.setFont(new Font("Segoe UI", Font.PLAIN, 10));
+        descriptionLabel.setForeground(MUTED);
+
+        card.add(titleLabel);
+        card.add(javax.swing.Box.createVerticalStrut(9));
+        card.add(valueLabel);
+        card.add(javax.swing.Box.createVerticalStrut(5));
+        card.add(descriptionLabel);
+
+        return card;
+    }
+
+    private String escapeHtml(String value) {
+        if (value == null) return "";
+        return value.replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+            .replace("'", "&#39;");
+    }
+
+    private void cetakRaporLengkap(double rataRata) {
+        if (studentDetailModel == null || studentDetailModel.getRowCount() == 0) {
+            JOptionPane.showMessageDialog(
+                this,
+                "Tidak ada data nilai untuk dicetak.",
+                "Cetak Rapor",
+                JOptionPane.WARNING_MESSAGE
+            );
+            return;
+        }
+
+        try {
+            String safeName = selectedDetailStudentName
+                .replaceAll("[\\\\/:*?\"<>|]", "_").trim();
+
+            String safeClass = selectedDetailClassName
+                .replaceAll("[\\\\/:*?\"<>|]", "_").trim();
+
+            String fileName = "Rapor_" + safeName + "_Kelas_" + safeClass;
+
+            PrinterJob job = PrinterJob.getPrinterJob();
+            job.setJobName(fileName);
+
+            PageFormat pageFormat = job.defaultPage();
+            pageFormat.setOrientation(PageFormat.PORTRAIT);
+
+            job.setPrintable((graphics, format, pageIndex) -> {
+                int totalRows = studentDetailModel.getRowCount();
+                int totalColumns = studentDetailModel.getColumnCount();
+
+                Graphics2D g2 = (Graphics2D) graphics.create();
+
+                try {
+                    g2.translate(
+                        format.getImageableX(),
+                        format.getImageableY()
+                    );
+
+                    double pageWidth = format.getImageableWidth();
+                    double pageHeight = format.getImageableHeight();
+
+                    int margin = 8;
+                    int rowHeight = 25;
+                    int tableHeaderHeight = 30;
+
+                    int firstHeaderHeight = 175;
+                    int nextHeaderHeight = 55;
+
+                    int firstCapacity = Math.max(
+                        1,
+                        (int) ((pageHeight - firstHeaderHeight - tableHeaderHeight - margin) / rowHeight)
+                    );
+
+                    int nextCapacity = Math.max(
+                        1,
+                        (int) ((pageHeight - nextHeaderHeight - tableHeaderHeight - margin) / rowHeight)
+                    );
+
+                    int startRow;
+
+                    if (pageIndex == 0) {
+                        startRow = 0;
+                    } else {
+                        startRow = firstCapacity +
+                            (pageIndex - 1) * nextCapacity;
+                    }
+
+                    if (startRow >= totalRows) {
+                        return Printable.NO_SUCH_PAGE;
+                    }
+
+                    int capacity = pageIndex == 0
+                        ? firstCapacity : nextCapacity;
+
+                    int endRow = Math.min(totalRows, startRow + capacity);
+
+                    g2.setColor(Color.BLACK);
+                    g2.setFont(new Font("Serif", Font.BOLD, 19));
+
+                    int y = 25;
+
+                    if (pageIndex == 0) {
+                        String title = "RAPOR NILAI SISWA";
+                        java.awt.FontMetrics titleMetrics = g2.getFontMetrics();
+
+                        g2.drawString(
+                            title,
+                            (float) ((pageWidth - titleMetrics.stringWidth(title)) / 2),
+                            y
+                        );
+
+                        y += 22;
+
+                        g2.setFont(new Font("Serif", Font.PLAIN, 10));
+                        String subtitle = "LAPORAN HASIL BELAJAR";
+                        java.awt.FontMetrics subtitleMetrics = g2.getFontMetrics();
+
+                        g2.drawString(
+                            subtitle,
+                            (float) ((pageWidth - subtitleMetrics.stringWidth(subtitle)) / 2),
+                            y
+                        );
+
+                        y += 28;
+
+                        g2.setFont(new Font("Serif", Font.PLAIN, 11));
+
+                        g2.drawString("Nama Siswa", margin, y);
+                        g2.drawString(": " + selectedDetailStudentName, 145, y);
+                        y += 19;
+
+                        g2.drawString("Kelas", margin, y);
+                        g2.drawString(": " + selectedDetailClassName, 145, y);
+                        y += 19;
+
+                        g2.drawString("Rata-rata Nilai Akhir", margin, y);
+                        g2.drawString(
+                            ": " + String.format(java.util.Locale.US, "%.2f", rataRata),
+                            145,
+                            y
+                        );
+                        y += 19;
+
+                        g2.drawString("Jumlah Mata Pelajaran", margin, y);
+                        g2.drawString(": " + totalRows, 145, y);
+                        y += 25;
+
+                        g2.setFont(new Font("Serif", Font.BOLD, 11));
+                        g2.drawString("DAFTAR NILAI MATA PELAJARAN", margin, y);
+                        y += 12;
+
+                    } else {
+                        g2.setFont(new Font("Serif", Font.BOLD, 13));
+                        g2.drawString(
+                            "RAPOR NILAI SISWA - " + selectedDetailStudentName,
+                            margin,
+                            y
+                        );
+                        y += 25;
+                    }
+
+                    double[] weights = new double[totalColumns];
+                    double totalWeight = 0;
+
+                    for (int col = 0; col < totalColumns; col++) {
+                        String columnName = studentDetailModel
+                            .getColumnName(col).toLowerCase();
+
+                        if (columnName.contains("mapel")) {
+                            weights[col] = 3.0;
+                        } else {
+                            weights[col] = 1.0;
+                        }
+
+                        totalWeight += weights[col];
+                    }
+
+                    int[] columnWidths = new int[totalColumns];
+                    int usedWidth = 0;
+
+                    for (int col = 0; col < totalColumns; col++) {
+                        columnWidths[col] = (int) (
+                            pageWidth * weights[col] / totalWeight
+                        );
+                        usedWidth += columnWidths[col];
+                    }
+
+                    columnWidths[totalColumns - 1] +=
+                        (int) pageWidth - usedWidth;
+
+                    g2.setFont(new Font("Serif", Font.BOLD, 9));
+                    g2.setColor(new Color(225, 232, 242));
+
+                    int x = 0;
+
+                    for (int col = 0; col < totalColumns; col++) {
+                        g2.fillRect(x, y, columnWidths[col], tableHeaderHeight);
+                        g2.setColor(Color.BLACK);
+                        g2.drawRect(x, y, columnWidths[col], tableHeaderHeight);
+
+                        String header = studentDetailModel.getColumnName(col);
+                        g2.drawString(header, x + 5, y + 19);
+
+                        g2.setColor(new Color(225, 232, 242));
+                        x += columnWidths[col];
+                    }
+
+                    y += tableHeaderHeight;
+                    g2.setFont(new Font("Serif", Font.PLAIN, 9));
+
+                    for (int row = startRow; row < endRow; row++) {
+                        x = 0;
+
+                        for (int col = 0; col < totalColumns; col++) {
+                            g2.setColor(Color.BLACK);
+                            g2.drawRect(x, y, columnWidths[col], rowHeight);
+
+                            Object value = studentDetailModel.getValueAt(row, col);
+                            String text = value == null ? "" : value.toString();
+
+                            java.awt.FontMetrics metrics = g2.getFontMetrics();
+                            int maxWidth = columnWidths[col] - 10;
+
+                            while (text.length() > 1 &&
+                                metrics.stringWidth(text) > maxWidth) {
+                                text = text.substring(0, text.length() - 1);
+                            }
+
+                            if (!text.equals(String.valueOf(value))) {
+                                text = text.substring(
+                                    0,
+                                    Math.max(0, text.length() - 1)
+                                ) + "...";
+                            }
+
+                            g2.drawString(text, x + 5, y + 16);
+                            x += columnWidths[col];
+                        }
+
+                        y += rowHeight;
+                    }
+
+                    g2.setFont(new Font("Serif", Font.ITALIC, 8));
+                    g2.drawString(
+                        "Halaman " + (pageIndex + 1),
+                        (float) (pageWidth - 55),
+                        (float) (pageHeight - 5)
+                    );
+
+                    return Printable.PAGE_EXISTS;
+
+                } finally {
+                    g2.dispose();
+                }
+            }, pageFormat);
+
+            if (job.printDialog()) {
+                job.print();
+            }
+
+        } catch (java.awt.print.PrinterException ex) {
+            JOptionPane.showMessageDialog(
+                this,
+                "Gagal mencetak rapor: " + ex.getMessage(),
+                "Cetak Rapor",
+                JOptionPane.ERROR_MESSAGE
+            );
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(
+                this,
+                "Terjadi kesalahan saat menyiapkan rapor: " + ex.getMessage(),
+                "Cetak Rapor",
+                JOptionPane.ERROR_MESSAGE
+            );
+        }
+    }
+    private void exportStudentGradesCsv() {
+        if (studentDetailModel == null || studentDetailModel.getRowCount() == 0) {
+            JOptionPane.showMessageDialog(
+                this,
+                "Tidak ada data nilai untuk diekspor.",
+                "Ekspor CSV",
+                JOptionPane.INFORMATION_MESSAGE
+            );
+            return;
+        }
+
+        javax.swing.JFileChooser chooser = new javax.swing.JFileChooser();
+        chooser.setDialogTitle("Simpan Rapor Nilai Siswa");
+        chooser.setSelectedFile(new java.io.File(
+            "Rapor_Nilai_" + selectedDetailStudentName.replaceAll("[^a-zA-Z0-9_-]", "_") + ".csv"
+        ));
+
+        if (chooser.showSaveDialog(this) != javax.swing.JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+
+        java.io.File outputFile = chooser.getSelectedFile();
+
+        if (!outputFile.getName().toLowerCase().endsWith(".csv")) {
+            outputFile = new java.io.File(outputFile.getAbsolutePath() + ".csv");
+        }
+
+        try (
+            java.io.PrintWriter writer = new java.io.PrintWriter(
+                new java.io.OutputStreamWriter(
+                    new java.io.FileOutputStream(outputFile),
+                    java.nio.charset.StandardCharsets.UTF_8
+                )
+            )
+        ) {
+            writer.println("RAPOR NILAI SISWA");
+            writer.println("Nama Siswa;" + csvEscape(selectedDetailStudentName));
+            writer.println("Kelas;" + csvEscape(selectedDetailClassName));
+            writer.println();
+
+            for (int column = 0; column < studentDetailModel.getColumnCount(); column++) {
+                if (column > 0) writer.print(";");
+                writer.print(csvEscape(
+                    studentDetailModel.getColumnName(column)
+                ));
+            }
+            writer.println();
+
+            for (int row = 0; row < studentDetailModel.getRowCount(); row++) {
+                for (int column = 0; column < studentDetailModel.getColumnCount(); column++) {
+                    if (column > 0) writer.print(";");
+                    writer.print(csvEscape(
+                        String.valueOf(studentDetailModel.getValueAt(row, column))
+                    ));
+                }
+                writer.println();
+            }
+
+            JOptionPane.showMessageDialog(
+                this,
+                "Rapor berhasil diekspor:\n" + outputFile.getAbsolutePath(),
+                "Ekspor Berhasil",
+                JOptionPane.INFORMATION_MESSAGE
+            );
+        } catch (java.io.IOException ex) {
+            JOptionPane.showMessageDialog(
+                this,
+                "Gagal mengekspor rapor: " + ex.getMessage(),
+                "Ekspor CSV",
+                JOptionPane.ERROR_MESSAGE
+            );
+        }
+    }
+
+    private String csvEscape(String value) {
+        if (value == null) return "";
+        return "\"" + value.replace("\"", "\"\"") + "\"";
+    }
     private void deleteSelected() {
         if (endpoint == null) return;
         int selected = table.getSelectedRow();
@@ -1489,22 +2381,108 @@ public class ModulePagePanel extends JPanel {
         return key.replace("id_", "ID ").replace('_', ' ').toUpperCase();
     }
 
-    private void exportCsv() {
-        if (tableModel.getRowCount() == 0) { JOptionPane.showMessageDialog(this, "Tidak ada data untuk diekspor."); return; }
-        javax.swing.JFileChooser chooser = new javax.swing.JFileChooser();
-        chooser.setSelectedFile(new java.io.File("laporan-" + title.toLowerCase().replace(' ', '-') + ".csv"));
-        if (chooser.showSaveDialog(this) != javax.swing.JFileChooser.APPROVE_OPTION) return;
-        try (java.io.PrintWriter out = new java.io.PrintWriter(chooser.getSelectedFile(), java.nio.charset.StandardCharsets.UTF_8)) {
-            for (int c=0;c<tableModel.getColumnCount();c++) { if(c>0)out.print(";"); out.print(tableModel.getColumnName(c)); }
-            out.println();
-            for (int r=0;r<tableModel.getRowCount();r++) {
-                for(int c=0;c<tableModel.getColumnCount();c++) { if(c>0)out.print(";"); out.print(String.valueOf(tableModel.getValueAt(r,c)).replace(";"," ")); }
-                out.println();
+    private boolean matchesCurrentSearch(int row) {
+        if (currentSearchText == null || currentSearchText.trim().isEmpty()) {
+            return true;
+        }
+
+        String keyword = currentSearchText.trim().toLowerCase(
+            java.util.Locale.ROOT
+        );
+
+        for (int c = 0; c < tableModel.getColumnCount(); c++) {
+            Object value = tableModel.getValueAt(row, c);
+
+            if (value != null && value.toString().toLowerCase(
+                    java.util.Locale.ROOT
+                ).contains(keyword)) {
+                return true;
             }
-            JOptionPane.showMessageDialog(this, "Laporan berhasil diekspor ke CSV.");
-        } catch (Exception ex) { JOptionPane.showMessageDialog(this, ex.getMessage(), "Ekspor gagal", JOptionPane.ERROR_MESSAGE); }
+        }
+
+        return false;
     }
 
+    private void exportCsv() {
+        int matchingRows = 0;
+
+        for (int r = 0; r < tableModel.getRowCount(); r++) {
+            if (matchesCurrentSearch(r)) {
+                matchingRows++;
+            }
+        }
+
+        if (matchingRows == 0) {
+            JOptionPane.showMessageDialog(
+                this,
+                "Tidak ada data yang cocok dengan filter untuk diekspor."
+            );
+            return;
+        }
+
+        javax.swing.JFileChooser chooser =
+            new javax.swing.JFileChooser();
+
+        chooser.setSelectedFile(
+            new java.io.File(
+                "laporan-" + title.toLowerCase().replace(' ', '-') + ".csv"
+            )
+        );
+
+        if (chooser.showSaveDialog(this)
+                != javax.swing.JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+
+        try (
+            java.io.PrintWriter out = new java.io.PrintWriter(
+                chooser.getSelectedFile(),
+                java.nio.charset.StandardCharsets.UTF_8
+            )
+        ) {
+            for (int c = 0; c < tableModel.getColumnCount(); c++) {
+                if (c > 0) out.print(";");
+
+                out.print(tableModel.getColumnName(c));
+            }
+
+            out.println();
+
+            for (int r = 0; r < tableModel.getRowCount(); r++) {
+                if (!matchesCurrentSearch(r)) {
+                    continue;
+                }
+
+                for (int c = 0; c < tableModel.getColumnCount(); c++) {
+                    if (c > 0) out.print(";");
+
+                    Object value = tableModel.getValueAt(r, c);
+
+                    out.print(
+                        value == null
+                            ? ""
+                            : value.toString().replace(";", " ")
+                    );
+                }
+
+                out.println();
+            }
+
+            JOptionPane.showMessageDialog(
+                this,
+                "Laporan berhasil diekspor ke CSV.\n"
+                + "Jumlah data: " + matchingRows
+            );
+
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(
+                this,
+                ex.getMessage(),
+                "Ekspor gagal",
+                JOptionPane.ERROR_MESSAGE
+            );
+        }
+    }
     public JTable getTable() {
         return table;
     }
@@ -1517,3 +2495,11 @@ public class ModulePagePanel extends JPanel {
         status.setText(message);
     }
 }
+
+
+
+
+
+
+
+
