@@ -96,8 +96,10 @@ view\components\ModulePagePanel$7.class
 view\menu\HamburgerButton.class
 view\components\ModulePagePanel$11.class
 worker\hari\DeleteHariWorker.class
+view\components\ModulePagePanel$JadwalKelasOption.class
 view\modul\siswa\KelolaSiswaPanel$3.class
 api\GuruApiClient.class
+view\components\ModulePagePanel$14.class
 worker\ampu\DeleteAmpuMapelWorker.class
 view\components\ModulePagePanel$LookupOption.class
 worker\ampu\SaveAmpuMapelWorker.class
@@ -125,6 +127,7 @@ view\tablemodel\JsonTableModel.class
 api\RealtimeClient.class
 view\components\ModulePagePanel.class
 worker\nilai\SaveNilaiSiswaWorker.class
+view\components\ModulePagePanel$13.class
 view\modul\akademik\kelas\KelolaKelasPanel.class
 worker\mapel\SaveMapelWorker.class
 model\Mapel.class

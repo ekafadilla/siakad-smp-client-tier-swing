@@ -66,6 +66,17 @@ public class ModulePagePanel extends JPanel {
 
     private JPanel contentCards;
     private JPanel studentListBody;
+
+    // Komponen khusus halaman Cetak Jadwal per Kelas
+    private JPanel jadwalClassListPanel;
+    private JPanel jadwalClassCardsPanel;
+    private JPanel jadwalDetailPanel;
+    private DefaultTableModel jadwalDetailModel;
+    private JTable jadwalDetailTable;
+    private JLabel jadwalDetailStatus;
+    private List<JadwalKelasOption> jadwalClassOptions =
+        new ArrayList<>();
+    private JadwalKelasOption selectedJadwalClass;
     private CardLayout contentCardLayout;
     private javax.swing.table.DefaultTableModel studentDetailModel;
     private JTable studentDetailTable;
@@ -310,7 +321,27 @@ public class ModulePagePanel extends JPanel {
         contentCards = new JPanel(contentCardLayout);
         contentCards.setOpaque(false);
 
-        contentCards.add(studentListBody, "DAFTAR_SISWA");
+        if (isLaporanJadwal()) {
+            jadwalClassListPanel = createJadwalClassListPanel();
+
+            contentCards.add(
+                jadwalClassListPanel,
+                "DAFTAR_KELAS_JADWAL"
+            );
+
+            jadwalDetailPanel = createJadwalDetailPanel();
+            contentCards.add(
+                jadwalDetailPanel,
+                "DETAIL_JADWAL_KELAS"
+            );
+
+            contentCardLayout.show(
+                contentCards,
+                "DAFTAR_KELAS_JADWAL"
+            );
+        } else {
+            contentCards.add(studentListBody, "DAFTAR_SISWA");
+        }
 
         add(contentCards, BorderLayout.CENTER);
         if (endpoint != null || reportEndpoint != null) {
@@ -346,6 +377,354 @@ public class ModulePagePanel extends JPanel {
         return heading;
     }
 
+    private JPanel createJadwalClassListPanel() {
+        JPanel panel = new JPanel(new BorderLayout(0, 16));
+        panel.setOpaque(false);
+        panel.setBorder(
+            BorderFactory.createEmptyBorder(4, 2, 4, 2)
+        );
+
+        JPanel header = new JPanel(new BorderLayout(0, 10));
+        header.setOpaque(false);
+
+        JPanel actions = new JPanel(
+            new FlowLayout(FlowLayout.RIGHT, 8, 0)
+        );
+        actions.setOpaque(false);
+
+        actions.add(createButton(
+            "Ekspor Semua Jadwal",
+            e -> exportAllJadwalPdf(),
+            true
+        ));
+
+        actions.add(createButton(
+            "Muat Ulang",
+            e -> loadData(),
+            false
+        ));
+
+        header.add(actions, BorderLayout.SOUTH);
+        panel.add(header, BorderLayout.NORTH);
+
+        jadwalClassCardsPanel = new JPanel(
+            new GridLayout(0, 3, 14, 14)
+        );
+        jadwalClassCardsPanel.setOpaque(false);
+
+        JScrollPane scroll = new JScrollPane(
+            jadwalClassCardsPanel
+        );
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.getViewport().setOpaque(false);
+        scroll.setOpaque(false);
+        scroll.getVerticalScrollBar().setUnitIncrement(16);
+
+        panel.add(scroll, BorderLayout.CENTER);
+
+        return panel;
+    }
+
+    private JPanel createJadwalClassCard(JadwalKelasOption kelas) {
+        JPanel card = new JPanel(new BorderLayout(0, 12));
+        card.setBackground(Color.WHITE);
+        card.setBorder(BorderFactory.createCompoundBorder(
+            new javax.swing.border.LineBorder(BORDER, 1, true),
+            BorderFactory.createEmptyBorder(18, 18, 18, 18)
+        ));
+        card.setCursor(new java.awt.Cursor(
+            java.awt.Cursor.HAND_CURSOR
+        ));
+
+        JPanel top = new JPanel(new BorderLayout());
+        top.setOpaque(false);
+
+        JLabel tingkat = new JLabel("KELAS " + kelas.nama);
+        tingkat.setFont(new Font("Segoe UI", Font.BOLD, 19));
+        tingkat.setForeground(PRIMARY);
+
+        JLabel badge = new JLabel("JADWAL");
+        badge.setFont(new Font("Segoe UI", Font.BOLD, 10));
+        badge.setForeground(new Color(35, 91, 174));
+        badge.setOpaque(true);
+        badge.setBackground(new Color(232, 241, 255));
+        badge.setBorder(BorderFactory.createEmptyBorder(5, 9, 5, 9));
+
+        top.add(tingkat, BorderLayout.WEST);
+        top.add(badge, BorderLayout.EAST);
+
+        JPanel info = new JPanel(new BorderLayout(0, 6));
+        info.setOpaque(false);
+
+        JLabel waliLabel = new JLabel("Wali Kelas");
+        waliLabel.setFont(new Font("Segoe UI", Font.PLAIN, 11));
+        waliLabel.setForeground(MUTED);
+
+        JLabel waliNama = new JLabel(
+            kelas.namaWaliKelas == null
+                || kelas.namaWaliKelas.trim().isEmpty()
+                    ? "Belum ditentukan"
+                    : kelas.namaWaliKelas
+        );
+        waliNama.setFont(new Font("Segoe UI", Font.BOLD, 13));
+        waliNama.setForeground(TEXT);
+
+        info.add(waliLabel, BorderLayout.NORTH);
+        info.add(waliNama, BorderLayout.CENTER);
+
+        JLabel hint = new JLabel("Klik dua kali untuk melihat jadwal");
+        hint.setFont(new Font("Segoe UI", Font.PLAIN, 10));
+        hint.setForeground(MUTED);
+
+        card.add(top, BorderLayout.NORTH);
+        card.add(info, BorderLayout.CENTER);
+        card.add(hint, BorderLayout.SOUTH);
+
+        card.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseEntered(java.awt.event.MouseEvent e) {
+                card.setBorder(BorderFactory.createCompoundBorder(
+                    new javax.swing.border.LineBorder(
+                        PRIMARY, 1, true
+                    ),
+                    BorderFactory.createEmptyBorder(18, 18, 18, 18)
+                ));
+                card.setBackground(ROW_ALT);
+            }
+
+            @Override
+            public void mouseExited(java.awt.event.MouseEvent e) {
+                card.setBorder(BorderFactory.createCompoundBorder(
+                    new javax.swing.border.LineBorder(
+                        BORDER, 1, true
+                    ),
+                    BorderFactory.createEmptyBorder(18, 18, 18, 18)
+                ));
+                card.setBackground(Color.WHITE);
+            }
+
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (e.getClickCount() == 2
+                        && javax.swing.SwingUtilities.isLeftMouseButton(e)) {
+                    showJadwalClassDetail(kelas);
+                }
+            }
+        });
+
+        return card;
+    }
+
+    private JPanel createJadwalDetailPanel() {
+        JPanel panel = new JPanel(new BorderLayout(0, 16));
+        panel.setOpaque(false);
+        panel.setBorder(
+            BorderFactory.createEmptyBorder(8, 4, 8, 4)
+        );
+
+        JPanel header = new JPanel(new BorderLayout(10, 0));
+        header.setOpaque(false);
+
+        JButton kembali = new JButton("Kembali");
+        kembali.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        kembali.setFocusPainted(false);
+        kembali.addActionListener(e -> {
+            contentCardLayout.show(
+                contentCards,
+                "DAFTAR_KELAS_JADWAL"
+            );
+        });
+
+        JLabel judul = new JLabel("DETAIL JADWAL KELAS");
+        judul.setFont(new Font("Segoe UI", Font.BOLD, 17));
+        judul.setForeground(PRIMARY_DARK);
+
+        header.add(kembali, BorderLayout.WEST);
+        header.add(judul, BorderLayout.CENTER);
+
+        JPanel exportActions = new JPanel(
+            new FlowLayout(FlowLayout.RIGHT, 8, 0)
+        );
+        exportActions.setOpaque(false);
+
+        exportActions.add(createButton(
+            "Ekspor CSV",
+            e -> exportJadwalCsv(),
+            false
+        ));
+
+        exportActions.add(createButton(
+            "Cetak / Simpan PDF",
+            e -> cetakJadwalPdf(),
+            true
+        ));
+
+        header.add(exportActions, BorderLayout.EAST);
+
+        jadwalDetailModel = new DefaultTableModel(
+            new Object[]{
+                "Hari",
+                "Jam Mulai",
+                "Jam Selesai",
+                "Mata Pelajaran",
+                "Guru Pengampu"
+            },
+            0
+        ) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+
+        jadwalDetailTable = new JTable(jadwalDetailModel);
+        jadwalDetailTable.setFont(
+            new Font("Segoe UI", Font.PLAIN, 13)
+        );
+        jadwalDetailTable.setRowHeight(42);
+        jadwalDetailTable.setFillsViewportHeight(true);
+        jadwalDetailTable.setShowVerticalLines(false);
+        jadwalDetailTable.setShowHorizontalLines(true);
+        jadwalDetailTable.setGridColor(BORDER);
+        jadwalDetailTable.setSelectionBackground(SELECTED);
+        jadwalDetailTable.setSelectionForeground(PRIMARY);
+
+        javax.swing.table.JTableHeader tableHeader =
+            jadwalDetailTable.getTableHeader();
+
+        tableHeader.setFont(
+            new Font("Segoe UI", Font.BOLD, 12)
+        );
+        tableHeader.setForeground(Color.WHITE);
+        tableHeader.setBackground(HEADER);
+        tableHeader.setPreferredSize(new Dimension(0, 44));
+        tableHeader.setReorderingAllowed(false);
+
+        int[] widths = {110, 105, 105, 220, 220};
+
+        for (int i = 0; i < widths.length; i++) {
+            jadwalDetailTable.getColumnModel()
+                .getColumn(i)
+                .setPreferredWidth(widths[i]);
+        }
+
+        JScrollPane scroll = new JScrollPane(jadwalDetailTable);
+        scroll.setBorder(
+            BorderFactory.createLineBorder(BORDER)
+        );
+        scroll.getViewport().setBackground(Color.WHITE);
+
+        jadwalDetailStatus = new JLabel(
+            "Pilih kelas untuk memuat jadwal."
+        );
+        jadwalDetailStatus.setFont(
+            new Font("Segoe UI", Font.PLAIN, 11)
+        );
+        jadwalDetailStatus.setForeground(MUTED);
+
+        panel.add(header, BorderLayout.NORTH);
+        panel.add(scroll, BorderLayout.CENTER);
+        panel.add(jadwalDetailStatus, BorderLayout.SOUTH);
+
+        return panel;
+    }
+
+    private void showJadwalClassDetail(JadwalKelasOption kelas) {
+        if (kelas == null) return;
+
+        selectedJadwalClass = kelas;
+
+        jadwalDetailModel.setRowCount(0);
+
+        jadwalDetailStatus.setText(
+            "Memuat jadwal kelas " + kelas.nama + "..."
+        );
+
+        contentCardLayout.show(
+            contentCards,
+            "DETAIL_JADWAL_KELAS"
+        );
+
+        contentCards.revalidate();
+        contentCards.repaint();
+
+
+        ApiWorker.execute(
+            () -> {
+                JsonElement data = SiejaApi.getInstance()
+                    .laporan.jadwalKelas(kelas.id);
+
+                if (data == null || !data.isJsonArray()) {
+                    throw new IllegalStateException(
+                        "Format data jadwal dari API tidak valid."
+                    );
+                }
+
+                return data.getAsJsonArray();
+            },
+            data -> {
+                jadwalDetailModel.setRowCount(0);
+
+                for (JsonElement item : data) {
+                    if (!item.isJsonObject()) continue;
+
+                    JsonObject obj = item.getAsJsonObject();
+
+                    String hari = getJadwalJsonString(
+                        obj, "nama_hari"
+                    );
+                    String mulai = getJadwalJsonString(
+                        obj, "waktu_mulai"
+                    );
+                    String selesai = getJadwalJsonString(
+                        obj, "waktu_selesai"
+                    );
+                    String mapel = getJadwalJsonString(
+                        obj, "nama_mapel"
+                    );
+                    String guru = getJadwalJsonString(
+                        obj, "nama_guru"
+                    );
+
+                    jadwalDetailModel.addRow(new Object[]{
+                        hari,
+                        mulai,
+                        selesai,
+                        mapel,
+                        guru
+                    });
+                }
+
+                jadwalDetailStatus.setText(
+                    "Kelas " + kelas.nama
+                    + " | Wali kelas: "
+                    + (kelas.namaWaliKelas.isEmpty()
+                        ? "Belum ditentukan"
+                        : kelas.namaWaliKelas)
+                    + " | Total "
+                    + jadwalDetailModel.getRowCount()
+                    + " jadwal."
+                );
+            },
+            error -> {
+                jadwalDetailStatus.setText(
+                    "Gagal memuat jadwal: "
+                    + error.getMessage()
+                );
+            }
+        );
+    }
+
+    private String getJadwalJsonString(
+        JsonObject obj,
+        String key
+    ) {
+        if (!obj.has(key) || obj.get(key).isJsonNull()) {
+            return "-";
+        }
+
+        return obj.get(key).getAsString();
+    }
     private JPanel createToolbar() {
         JPanel toolbar = new JPanel(new BorderLayout(12, 0));
         toolbar.setOpaque(false);
@@ -568,33 +947,7 @@ public class ModulePagePanel extends JPanel {
 
         }
 
-        if (isLaporanJadwal()) {
-            kelasJadwalFilter.setFont(
-                new Font("Segoe UI", Font.PLAIN, 12)
-            );
-            kelasJadwalFilter.setPreferredSize(
-                new Dimension(155, 36)
-            );
-            kelasJadwalFilter.setFocusable(false);
-            kelasJadwalFilter.setToolTipText(
-                "Filter jadwal berdasarkan kelas"
-            );
 
-            kelasJadwalFilter.addActionListener(e -> {
-                if (updatingClassJadwalFilter) return;
-
-                LookupOption selected =
-                    (LookupOption) kelasJadwalFilter.getSelectedItem();
-
-                selectedJadwalClassId =
-                    selected == null ? null : selected.id;
-
-                currentPage = 1;
-                loadData();
-            });
-
-            searchWrapper.add(kelasJadwalFilter);
-        }
 
         searchWrapper.add(search);
 
@@ -850,6 +1203,11 @@ public class ModulePagePanel extends JPanel {
             return;
         }
 
+        if (isLaporanJadwal()) {
+            refreshLaporanJadwalClassOptions();
+            return;
+        }
+
         busy = true;
         setStatus("Memuat data dari Application Tier...");
 
@@ -1057,6 +1415,7 @@ public class ModulePagePanel extends JPanel {
 
         setStatus("Memuat daftar kelas...");
 
+
         ApiWorker.execute(
             () -> {
                 JsonElement data = SiejaApi.getInstance()
@@ -1139,6 +1498,7 @@ public class ModulePagePanel extends JPanel {
 
         updatingNilaiFilters = true;
         busy = true;
+
 
         ApiWorker.execute(
             () -> {
@@ -1227,10 +1587,8 @@ public class ModulePagePanel extends JPanel {
     private void refreshLaporanJadwalClassOptions() {
         if (!isLaporanJadwal()) return;
 
-        Long oldClassId = selectedJadwalClassId;
-        updatingClassJadwalFilter = true;
+        setStatus("Memuat daftar kelas...");
 
-        setStatus("Memuat pilihan kelas jadwal...");
 
         ApiWorker.execute(
             () -> {
@@ -1246,7 +1604,7 @@ public class ModulePagePanel extends JPanel {
                 return data.getAsJsonArray();
             },
             data -> {
-                List<LookupOption> daftarKelas = new ArrayList<>();
+                jadwalClassOptions.clear();
 
                 for (JsonElement item : data) {
                     if (!item.isJsonObject()) continue;
@@ -1264,60 +1622,51 @@ public class ModulePagePanel extends JPanel {
                     String nama = kelas.get("nama")
                         .getAsString().trim();
 
+                    String wali = kelas.has("nama_wali_kelas")
+                            && !kelas.get("nama_wali_kelas").isJsonNull()
+                        ? kelas.get("nama_wali_kelas").getAsString().trim()
+                        : "";
+
                     if (id > 0 && !nama.isEmpty()) {
-                        daftarKelas.add(new LookupOption(id, nama));
+                        jadwalClassOptions.add(
+                            new JadwalKelasOption(id, nama, wali)
+                        );
                     }
                 }
 
-                daftarKelas.sort(
+                jadwalClassOptions.sort(
                     (a, b) -> String.CASE_INSENSITIVE_ORDER.compare(
                         a.nama, b.nama
                     )
                 );
 
-                kelasJadwalFilter.removeAllItems();
-                kelasJadwalFilter.addItem(
-                    new LookupOption(null, "Semua Kelas")
-                );
+                jadwalClassCardsPanel.removeAll();
 
-                LookupOption pilihanLama = null;
-
-                for (LookupOption option : daftarKelas) {
-                    kelasJadwalFilter.addItem(option);
-
-                    if (oldClassId != null
-                            && oldClassId.equals(option.id)) {
-                        pilihanLama = option;
-                    }
+                for (JadwalKelasOption kelas : jadwalClassOptions) {
+                    jadwalClassCardsPanel.add(
+                        createJadwalClassCard(kelas)
+                    );
                 }
 
-                if (pilihanLama != null) {
-                    kelasJadwalFilter.setSelectedItem(pilihanLama);
-                    selectedJadwalClassId = pilihanLama.id;
-                } else {
-                    kelasJadwalFilter.setSelectedIndex(0);
-                    selectedJadwalClassId = null;
-                }
+                jadwalClassCardsPanel.revalidate();
+                jadwalClassCardsPanel.repaint();
 
-                updatingClassJadwalFilter = false;
                 jadwalClassOptionsLoaded = true;
 
                 setStatus(
-                    "Berhasil memuat " + daftarKelas.size()
-                    + " pilihan kelas jadwal."
+                    "Berhasil memuat "
+                    + jadwalClassOptions.size()
+                    + " kelas."
                 );
             },
             error -> {
-                updatingClassJadwalFilter = false;
-
                 setStatus(
-                    "Gagal memuat pilihan kelas jadwal: "
+                    "Gagal memuat daftar kelas: "
                     + error.getMessage()
                 );
             }
         );
     }
-
     private void showForm(boolean edit) {
         if (endpoint == null || editKeys.length == 0) return;
 
@@ -1723,6 +2072,22 @@ public class ModulePagePanel extends JPanel {
         @Override
         public String toString() {
             return nama;
+        }
+    }
+
+    private static final class JadwalKelasOption {
+        private final Long id;
+        private final String nama;
+        private final String namaWaliKelas;
+
+        private JadwalKelasOption(
+            Long id,
+            String nama,
+            String namaWaliKelas
+        ) {
+            this.id = id;
+            this.nama = nama;
+            this.namaWaliKelas = namaWaliKelas;
         }
     }
 
@@ -2483,6 +2848,442 @@ public class ModulePagePanel extends JPanel {
             );
         }
     }
+    // =========================================================
+    // EKSPOR JADWAL PER KELAS
+    // =========================================================
+
+    private void exportJadwalCsv() {
+        if (selectedJadwalClass == null || jadwalDetailModel == null) {
+            JOptionPane.showMessageDialog(this, "Pilih kelas terlebih dahulu.");
+            return;
+        }
+
+        if (jadwalDetailModel.getRowCount() == 0) {
+            JOptionPane.showMessageDialog(this, "Tidak ada jadwal untuk diekspor.");
+            return;
+        }
+
+        String namaFile = "Jadwal_Kelas_"
+            + selectedJadwalClass.nama.replaceAll("[^a-zA-Z0-9_-]", "_")
+            + ".csv";
+
+        javax.swing.JFileChooser chooser = new javax.swing.JFileChooser();
+        chooser.setSelectedFile(new java.io.File(namaFile));
+
+        if (chooser.showSaveDialog(this)
+                != javax.swing.JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+
+        java.io.File output = chooser.getSelectedFile();
+        if (!output.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".csv")) {
+            output = new java.io.File(output.getAbsolutePath() + ".csv");
+        }
+
+        try (
+            java.io.PrintWriter writer = new java.io.PrintWriter(
+                output,
+                java.nio.charset.StandardCharsets.UTF_8
+            )
+        ) {
+            writer.write('\uFEFF');
+
+            for (int c = 0; c < jadwalDetailModel.getColumnCount(); c++) {
+                if (c > 0) writer.print(";");
+                writer.print(csvEscape(
+                    jadwalDetailModel.getColumnName(c)
+                ));
+            }
+            writer.println();
+
+            for (int r = 0; r < jadwalDetailModel.getRowCount(); r++) {
+                for (int c = 0; c < jadwalDetailModel.getColumnCount(); c++) {
+                    if (c > 0) writer.print(";");
+
+                    Object value = jadwalDetailModel.getValueAt(r, c);
+                    writer.print(csvEscape(
+                        value == null ? "" : value.toString()
+                    ));
+                }
+                writer.println();
+            }
+
+            JOptionPane.showMessageDialog(
+                this,
+                "Jadwal berhasil diekspor:\n" + output.getAbsolutePath(),
+                "Ekspor CSV Berhasil",
+                JOptionPane.INFORMATION_MESSAGE
+            );
+
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(
+                this,
+                "Gagal mengekspor CSV: " + ex.getMessage(),
+                "Ekspor CSV",
+                JOptionPane.ERROR_MESSAGE
+            );
+        }
+    }
+
+    // =========================================================
+    // PDF JADWAL PER KELAS
+    // =========================================================
+
+    private void cetakJadwalPdf() {
+        if (selectedJadwalClass == null || jadwalDetailModel == null) {
+            JOptionPane.showMessageDialog(this, "Pilih kelas terlebih dahulu.");
+            return;
+        }
+
+        if (jadwalDetailModel.getRowCount() == 0) {
+            JOptionPane.showMessageDialog(this, "Tidak ada jadwal untuk dicetak.");
+            return;
+        }
+
+        String namaKelas = selectedJadwalClass.nama;
+        String namaFile = "Jadwal_Kelas_"
+            + namaKelas.replaceAll("[^a-zA-Z0-9_-]", "_")
+            + ".pdf";
+
+        javax.swing.JFileChooser chooser = new javax.swing.JFileChooser();
+        chooser.setSelectedFile(new java.io.File(namaFile));
+
+        if (chooser.showSaveDialog(this)
+                != javax.swing.JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+
+        java.io.File output = chooser.getSelectedFile();
+        if (!output.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".pdf")) {
+            output = new java.io.File(output.getAbsolutePath() + ".pdf");
+        }
+
+        try {
+            Map<String, List<Object[]>> grouped =
+                new LinkedHashMap<>();
+
+            for (int r = 0; r < jadwalDetailModel.getRowCount(); r++) {
+                String hari = String.valueOf(
+                    jadwalDetailModel.getValueAt(r, 0)
+                );
+
+                Object[] row = new Object[]{
+                    jadwalDetailModel.getValueAt(r, 1),
+                    jadwalDetailModel.getValueAt(r, 2),
+                    jadwalDetailModel.getValueAt(r, 3),
+                    jadwalDetailModel.getValueAt(r, 4)
+                };
+
+                grouped.computeIfAbsent(
+                    hari,
+                    key -> new ArrayList<>()
+                ).add(row);
+            }
+
+            Map<String, Map<String, List<Object[]>>> allData =
+                new LinkedHashMap<>();
+
+            allData.put(namaKelas, grouped);
+
+            writeJadwalPdf(
+                output,
+                "JADWAL PELAJARAN",
+                allData
+            );
+
+            JOptionPane.showMessageDialog(
+                this,
+                "PDF jadwal berhasil dibuat:\n" + output.getAbsolutePath(),
+                "PDF Berhasil",
+                JOptionPane.INFORMATION_MESSAGE
+            );
+
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(
+                this,
+                "Gagal membuat PDF: " + ex.getMessage(),
+                "Ekspor PDF",
+                JOptionPane.ERROR_MESSAGE
+            );
+        }
+    }
+
+    // =========================================================
+    // PDF SELURUH KELAS
+    // =========================================================
+
+    private void exportAllJadwalPdf() {
+        String namaFile = "Jadwal_Seluruh_Kelas.pdf";
+
+        javax.swing.JFileChooser chooser = new javax.swing.JFileChooser();
+        chooser.setSelectedFile(new java.io.File(namaFile));
+
+        if (chooser.showSaveDialog(this)
+                != javax.swing.JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+
+        java.io.File output = chooser.getSelectedFile();
+        if (!output.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".pdf")) {
+            output = new java.io.File(output.getAbsolutePath() + ".pdf");
+        }
+
+        setCursor(java.awt.Cursor.getPredefinedCursor(
+            java.awt.Cursor.WAIT_CURSOR
+        ));
+
+        final java.io.File outputFinal = output;
+
+        ApiWorker.execute(
+            () -> {
+                JsonElement response =
+                    SiejaApi.getInstance().laporan.jadwalKelas(null);
+
+                if (response == null || !response.isJsonArray()) {
+                    throw new IllegalStateException(
+                        "Respons API jadwal seluruh kelas tidak valid."
+                    );
+                }
+
+                JsonArray rows = response.getAsJsonArray();
+
+                Map<String, Map<String, List<Object[]>>> allData =
+                    new LinkedHashMap<>();
+
+                for (JsonElement item : rows) {
+                    if (item == null || !item.isJsonObject()) continue;
+
+                    JsonObject obj = item.getAsJsonObject();
+
+                    String kelas = getJadwalJsonString(obj, "nama_kelas");
+                    String hari = getJadwalJsonString(obj, "nama_hari");
+
+                    if (kelas.equals("-")) kelas = "Kelas Tidak Diketahui";
+                    if (hari.equals("-")) hari = "Hari Tidak Diketahui";
+
+                    Object[] row = new Object[]{
+                        getJadwalJsonString(obj, "waktu_mulai"),
+                        getJadwalJsonString(obj, "waktu_selesai"),
+                        getJadwalJsonString(obj, "nama_mapel"),
+                        getJadwalJsonString(obj, "nama_guru")
+                    };
+
+                    allData
+                        .computeIfAbsent(kelas, key -> new LinkedHashMap<>())
+                        .computeIfAbsent(hari, key -> new ArrayList<>())
+                        .add(row);
+                }
+
+                if (allData.isEmpty()) {
+                    throw new IllegalStateException(
+                        "Belum ada data jadwal untuk seluruh kelas."
+                    );
+                }
+
+                writeJadwalPdf(
+                    outputFinal,
+                    "JADWAL PELAJARAN SELURUH KELAS",
+                    allData
+                );
+
+                return outputFinal.getAbsolutePath();
+            },
+            path -> {
+                setCursor(java.awt.Cursor.getDefaultCursor());
+
+                JOptionPane.showMessageDialog(
+                    this,
+                    "PDF seluruh kelas berhasil dibuat:\n" + path,
+                    "Ekspor PDF Berhasil",
+                    JOptionPane.INFORMATION_MESSAGE
+                );
+            },
+            error -> {
+                setCursor(java.awt.Cursor.getDefaultCursor());
+
+                JOptionPane.showMessageDialog(
+                    this,
+                    "Gagal membuat PDF seluruh kelas:\n"
+                        + error.getMessage(),
+                    "Ekspor PDF",
+                    JOptionPane.ERROR_MESSAGE
+                );
+            }
+        );
+    }
+
+    // =========================================================
+    // PEMBUAT PDF A4 PORTRAIT
+    // =========================================================
+
+    private void writeJadwalPdf(
+        java.io.File output,
+        String judul,
+        Map<String, Map<String, List<Object[]>>> allData
+    ) throws Exception {
+
+        org.openpdf.text.Document document =
+            new org.openpdf.text.Document(
+                org.openpdf.text.PageSize.A4,
+                36,
+                36,
+                42,
+                36
+            );
+
+        try {
+            org.openpdf.text.pdf.PdfWriter.getInstance(
+                document,
+                new java.io.FileOutputStream(output)
+            );
+
+            document.addTitle(judul);
+            document.addCreator("SIEJA - Sistem Informasi Akademik");
+            document.open();
+
+            org.openpdf.text.Font titleFont =
+                new org.openpdf.text.Font(1, 16, 1, java.awt.Color.BLACK);
+
+            org.openpdf.text.Font classFont =
+                new org.openpdf.text.Font(1, 13, 1, java.awt.Color.BLACK);
+
+            org.openpdf.text.Font dayFont =
+                new org.openpdf.text.Font(1, 10, 1, java.awt.Color.BLACK);
+
+            org.openpdf.text.Font headerFont =
+                new org.openpdf.text.Font(1, 9, 1, java.awt.Color.WHITE);
+
+            org.openpdf.text.Font bodyFont =
+                new org.openpdf.text.Font(1, 9, 0, java.awt.Color.BLACK);
+
+            org.openpdf.text.Paragraph heading =
+                new org.openpdf.text.Paragraph(judul, titleFont);
+
+            heading.setAlignment(org.openpdf.text.Element.ALIGN_CENTER);
+            heading.setSpacingAfter(8);
+            document.add(heading);
+
+            org.openpdf.text.Paragraph date =
+                new org.openpdf.text.Paragraph(
+                    "Dicetak: "
+                        + new java.text.SimpleDateFormat(
+                            "dd MMMM yyyy HH:mm",
+                            new java.util.Locale("id", "ID")
+                        ).format(new java.util.Date()),
+                    bodyFont
+                );
+
+            date.setAlignment(org.openpdf.text.Element.ALIGN_CENTER);
+            date.setSpacingAfter(18);
+            document.add(date);
+
+            boolean firstClass = true;
+
+            for (Map.Entry<String, Map<String, List<Object[]>>> classEntry
+                    : allData.entrySet()) {
+
+                if (!firstClass) {
+                    document.newPage();
+                }
+                firstClass = false;
+
+                org.openpdf.text.Paragraph classHeading =
+                    new org.openpdf.text.Paragraph(
+                        "KELAS " + classEntry.getKey(),
+                        classFont
+                    );
+
+                classHeading.setSpacingAfter(12);
+                document.add(classHeading);
+
+                for (Map.Entry<String, List<Object[]>> dayEntry
+                        : classEntry.getValue().entrySet()) {
+
+                    org.openpdf.text.Paragraph dayHeading =
+                        new org.openpdf.text.Paragraph(
+                            dayEntry.getKey(),
+                            dayFont
+                        );
+
+                    dayHeading.setSpacingBefore(7);
+                    dayHeading.setSpacingAfter(5);
+                    document.add(dayHeading);
+
+                    org.openpdf.text.pdf.PdfPTable table =
+                        new org.openpdf.text.pdf.PdfPTable(4);
+
+                    table.setWidthPercentage(100);
+                    table.setWidths(new float[]{2.2f, 2.2f, 4.0f, 4.0f});
+                    table.setSpacingAfter(10);
+
+                    addJadwalPdfCell(
+                        table, "Jam Mulai", headerFont,
+                        org.openpdf.text.Element.ALIGN_CENTER,
+                        new java.awt.Color(35, 75, 135)
+                    );
+
+                    addJadwalPdfCell(
+                        table, "Jam Selesai", headerFont,
+                        org.openpdf.text.Element.ALIGN_CENTER,
+                        new java.awt.Color(35, 75, 135)
+                    );
+
+                    addJadwalPdfCell(
+                        table, "Mata Pelajaran", headerFont,
+                        org.openpdf.text.Element.ALIGN_CENTER,
+                        new java.awt.Color(35, 75, 135)
+                    );
+
+                    addJadwalPdfCell(
+                        table, "Guru Pengampu", headerFont,
+                        org.openpdf.text.Element.ALIGN_CENTER,
+                        new java.awt.Color(35, 75, 135)
+                    );
+
+                    for (Object[] row : dayEntry.getValue()) {
+                        for (Object value : row) {
+                            addJadwalPdfCell(
+                                table,
+                                value == null ? "-" : value.toString(),
+                                bodyFont,
+                                org.openpdf.text.Element.ALIGN_LEFT,
+                                java.awt.Color.WHITE
+                            );
+                        }
+                    }
+
+                    document.add(table);
+                }
+            }
+
+        } finally {
+            if (document.isOpen()) {
+                document.close();
+            }
+        }
+    }
+
+    private void addJadwalPdfCell(
+        org.openpdf.text.pdf.PdfPTable table,
+        String value,
+        org.openpdf.text.Font font,
+        int alignment,
+        java.awt.Color background
+    ) {
+        org.openpdf.text.pdf.PdfPCell cell =
+            new org.openpdf.text.pdf.PdfPCell(
+                new org.openpdf.text.Phrase(value, font)
+            );
+
+        cell.setHorizontalAlignment(alignment);
+        cell.setVerticalAlignment(
+            org.openpdf.text.Element.ALIGN_CENTER
+        );
+        cell.setPadding(6);
+        cell.setBackgroundColor(background);
+
+        table.addCell(cell);
+    }
     public JTable getTable() {
         return table;
     }
@@ -2495,6 +3296,8 @@ public class ModulePagePanel extends JPanel {
         status.setText(message);
     }
 }
+
+
 
 
 
