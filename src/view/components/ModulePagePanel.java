@@ -734,7 +734,23 @@ public class ModulePagePanel extends JPanel {
         );
         actions.setOpaque(false);
 
-        if (reportMode) {
+        if (reportMode && "Cetak Daftar Guru".equals(title)) {
+            actions.add(createButton(
+                "Muat Ulang",
+                e -> loadData(),
+                false
+            ));
+            actions.add(createButton(
+                "Ekspor CSV",
+                e -> exportCsv(),
+                false
+            ));
+            actions.add(createButton(
+                "Cetak / Simpan PDF",
+                e -> exportGuruPdf(),
+                true
+            ));
+        } else if (reportMode) {
             actions.add(createButton(
                 "Muat Laporan",
                 e -> loadData(),
@@ -2768,6 +2784,297 @@ public class ModulePagePanel extends JPanel {
         return false;
     }
 
+    private void exportGuruPdf() {
+        if (!"Cetak Daftar Guru".equals(title)) {
+            return;
+        }
+
+        int jumlahData = 0;
+
+        for (int r = 0; r < tableModel.getRowCount(); r++) {
+            if (matchesCurrentSearch(r)) {
+                jumlahData++;
+            }
+        }
+
+        if (jumlahData == 0) {
+            JOptionPane.showMessageDialog(
+                this,
+                "Tidak ada data guru untuk diekspor.",
+                "Ekspor PDF",
+                JOptionPane.INFORMATION_MESSAGE
+            );
+            return;
+        }
+
+        javax.swing.JFileChooser chooser =
+            new javax.swing.JFileChooser();
+
+        chooser.setDialogTitle("Simpan PDF Daftar Guru");
+        chooser.setSelectedFile(
+            new java.io.File("Daftar_Guru.pdf")
+        );
+
+        if (chooser.showSaveDialog(this)
+                != javax.swing.JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+
+        java.io.File output = chooser.getSelectedFile();
+
+        if (!output.getName().toLowerCase(
+                java.util.Locale.ROOT
+            ).endsWith(".pdf")) {
+            output = new java.io.File(
+                output.getParentFile(),
+                output.getName() + ".pdf"
+            );
+        }
+
+        if (output.exists()) {
+            int pilihan = JOptionPane.showConfirmDialog(
+                this,
+                "File sudah ada. Apakah ingin menggantinya?",
+                "Konfirmasi Timpa File",
+                JOptionPane.YES_NO_OPTION
+            );
+
+            if (pilihan != JOptionPane.YES_OPTION) {
+                return;
+            }
+        }
+
+        org.openpdf.text.Document document = null;
+
+        try {
+            document = new org.openpdf.text.Document(
+                org.openpdf.text.PageSize.A4,
+                40, 40, 45, 40
+            );
+
+            java.io.FileOutputStream stream =
+                new java.io.FileOutputStream(output);
+
+            org.openpdf.text.pdf.PdfWriter.getInstance(
+                document,
+                stream
+            );
+
+            document.open();
+
+            org.openpdf.text.Font titleFont =
+                new org.openpdf.text.Font(
+                    org.openpdf.text.Font.HELVETICA,
+                    18,
+                    org.openpdf.text.Font.BOLD,
+                    new java.awt.Color(30, 65, 120)
+                );
+
+            org.openpdf.text.Font subtitleFont =
+                new org.openpdf.text.Font(
+                    org.openpdf.text.Font.HELVETICA,
+                    10,
+                    org.openpdf.text.Font.NORMAL,
+                    new java.awt.Color(90, 100, 115)
+                );
+
+            org.openpdf.text.Font infoFont =
+                new org.openpdf.text.Font(
+                    org.openpdf.text.Font.HELVETICA,
+                    9,
+                    org.openpdf.text.Font.NORMAL,
+                    new java.awt.Color(90, 100, 115)
+                );
+
+            org.openpdf.text.Font headerFont =
+                new org.openpdf.text.Font(
+                    org.openpdf.text.Font.HELVETICA,
+                    9,
+                    org.openpdf.text.Font.BOLD,
+                    java.awt.Color.WHITE
+                );
+
+            org.openpdf.text.Font bodyFont =
+                new org.openpdf.text.Font(
+                    org.openpdf.text.Font.HELVETICA,
+                    9,
+                    org.openpdf.text.Font.NORMAL,
+                    new java.awt.Color(40, 48, 60)
+                );
+
+            org.openpdf.text.Paragraph heading =
+                new org.openpdf.text.Paragraph(
+                    "DAFTAR GURU",
+                    titleFont
+                );
+
+            heading.setAlignment(
+                org.openpdf.text.Element.ALIGN_CENTER
+            );
+            heading.setSpacingAfter(5);
+            document.add(heading);
+
+            org.openpdf.text.Paragraph subtitle =
+                new org.openpdf.text.Paragraph(
+                    "LAPORAN DATA TENAGA PENDIDIK",
+                    subtitleFont
+                );
+
+            subtitle.setAlignment(
+                org.openpdf.text.Element.ALIGN_CENTER
+            );
+            subtitle.setSpacingAfter(16);
+            document.add(subtitle);
+
+            String tanggalCetak =
+                new java.text.SimpleDateFormat(
+                    "dd MMMM yyyy",
+                    new java.util.Locale("id", "ID")
+                ).format(new java.util.Date());
+
+            org.openpdf.text.Paragraph info =
+                new org.openpdf.text.Paragraph(
+                    "Jumlah Guru: " + jumlahData
+                    + "                         Tanggal Cetak: "
+                    + tanggalCetak,
+                    infoFont
+                );
+
+            info.setSpacingAfter(12);
+            document.add(info);
+
+            org.openpdf.text.pdf.PdfPTable pdfTable =
+                new org.openpdf.text.pdf.PdfPTable(4);
+
+            pdfTable.setWidthPercentage(100);
+            pdfTable.setWidths(
+                new float[]{0.8f, 2.5f, 4.5f, 2.0f}
+            );
+            pdfTable.setHeaderRows(1);
+            pdfTable.setSpacingBefore(5);
+
+            String[] headers = {
+                "No.",
+                "NIP",
+                "Nama Guru",
+                "Jenis Kelamin"
+            };
+
+            for (String header : headers) {
+                org.openpdf.text.pdf.PdfPCell cell =
+                    new org.openpdf.text.pdf.PdfPCell(
+                        new org.openpdf.text.Phrase(
+                            header,
+                            headerFont
+                        )
+                    );
+
+                cell.setBackgroundColor(
+                    new java.awt.Color(35, 75, 135)
+                );
+                cell.setHorizontalAlignment(
+                    org.openpdf.text.Element.ALIGN_CENTER
+                );
+                cell.setVerticalAlignment(
+                    org.openpdf.text.Element.ALIGN_MIDDLE
+                );
+                cell.setPadding(9);
+                cell.setBorderColor(
+                    new java.awt.Color(210, 220, 235)
+                );
+
+                pdfTable.addCell(cell);
+            }
+
+            int nomorBaris = 0;
+
+            for (int r = 0; r < tableModel.getRowCount(); r++) {
+                if (!matchesCurrentSearch(r)) {
+                    continue;
+                }
+
+                nomorBaris++;
+
+                Object[] values = {
+                    nomorBaris,
+                    tableModel.getValueAt(r, 0),
+                    tableModel.getValueAt(r, 1),
+                    tableModel.getValueAt(r, 2)
+                };
+
+                for (int c = 0; c < values.length; c++) {
+                    String text = values[c] == null
+                        ? "-"
+                        : values[c].toString();
+
+                    org.openpdf.text.pdf.PdfPCell cell =
+                        new org.openpdf.text.pdf.PdfPCell(
+                            new org.openpdf.text.Phrase(
+                                text,
+                                bodyFont
+                            )
+                        );
+
+                    cell.setPadding(8);
+                    cell.setVerticalAlignment(
+                        org.openpdf.text.Element.ALIGN_MIDDLE
+                    );
+                    cell.setBorderColor(
+                        new java.awt.Color(220, 226, 235)
+                    );
+                    cell.setBorderWidth(0.6f);
+
+                    if (nomorBaris % 2 == 0) {
+                        cell.setBackgroundColor(
+                            new java.awt.Color(240, 245, 252)
+                        );
+                    } else {
+                        cell.setBackgroundColor(
+                            java.awt.Color.WHITE
+                        );
+                    }
+
+                    if (c == 0 || c == 3) {
+                        cell.setHorizontalAlignment(
+                            org.openpdf.text.Element.ALIGN_CENTER
+                        );
+                    }
+
+                    pdfTable.addCell(cell);
+                }
+            }
+
+            document.add(pdfTable);
+
+            document.close();
+            document = null;
+            stream.close();
+
+            JOptionPane.showMessageDialog(
+                this,
+                "PDF daftar guru berhasil dibuat:\n"
+                    + output.getAbsolutePath(),
+                "Ekspor PDF Berhasil",
+                JOptionPane.INFORMATION_MESSAGE
+            );
+
+        } catch (Exception ex) {
+            ex.printStackTrace();
+
+            JOptionPane.showMessageDialog(
+                this,
+                "Gagal membuat PDF daftar guru:\n"
+                    + ex.getMessage(),
+                "Ekspor PDF",
+                JOptionPane.ERROR_MESSAGE
+            );
+
+        } finally {
+            if (document != null && document.isOpen()) {
+                document.close();
+            }
+        }
+    }
     private void exportCsv() {
         int matchingRows = 0;
 
