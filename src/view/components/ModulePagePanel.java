@@ -258,6 +258,21 @@ public class ModulePagePanel extends JPanel {
         sorter = new TableRowSorter<>(tableModel);
         table.setRowSorter(sorter);
 
+        // Urutan khusus laporan daftar siswa:
+        // Nama Kelas A-Z, kemudian Nama Siswa A-Z.
+        if (isLaporanSiswa()) {
+            sorter.setSortKeys(java.util.Arrays.asList(
+                new javax.swing.RowSorter.SortKey(
+                    2,
+                    javax.swing.SortOrder.ASCENDING
+                ),
+                new javax.swing.RowSorter.SortKey(
+                    1,
+                    javax.swing.SortOrder.ASCENDING
+                )
+            ));
+        }
+
         if (isLaporanNilai()) {
             table.addMouseListener(new java.awt.event.MouseAdapter() {
                 @Override
@@ -750,6 +765,27 @@ public class ModulePagePanel extends JPanel {
                 e -> exportGuruPdf(),
                 true
             ));
+        } else if (isLaporanSiswa()) {
+            actions.add(createButton(
+                "Muat Laporan",
+                e -> loadData(),
+                false
+            ));
+            actions.add(createButton(
+                "Muat Ulang",
+                e -> loadData(),
+                false
+            ));
+            actions.add(createButton(
+                "Ekspor CSV",
+                e -> exportCsv(),
+                false
+            ));
+            actions.add(createButton(
+                "Cetak / Simpan PDF",
+                e -> exportSiswaPdf(),
+                true
+            ));
         } else if (reportMode) {
             actions.add(createButton(
                 "Muat Laporan",
@@ -1142,7 +1178,7 @@ public class ModulePagePanel extends JPanel {
         button.setPreferredSize(new Dimension(
             text.equals("Muat Ulang") ? 88 :
             text.equals("Muat Laporan") ? 92 :
-            text.equals("Ekspor CSV") ? 92 : 76,
+            text.equals("Ekspor CSV") ? 92 : text.equals("Cetak / Simpan PDF") ? 150 : 76,
             36
         ));
         button.setFocusPainted(false);
@@ -2784,6 +2820,336 @@ public class ModulePagePanel extends JPanel {
         return false;
     }
 
+    private void exportSiswaPdf() {
+        if (!isLaporanSiswa()) {
+            return;
+        }
+
+        java.util.List<Integer> rows = new java.util.ArrayList<>();
+
+        for (int r = 0; r < tableModel.getRowCount(); r++) {
+            if (!matchesCurrentSearch(r)) {
+                continue;
+            }
+
+            String namaKelas = String.valueOf(
+                tableModel.getValueAt(r, 2)
+            ).trim();
+
+            if (!selectedClassName.isEmpty()
+                    && !selectedClassName.equalsIgnoreCase(namaKelas)) {
+                continue;
+            }
+
+            rows.add(r);
+        }
+
+        if (rows.isEmpty()) {
+            JOptionPane.showMessageDialog(
+                this,
+                "Tidak ada data siswa yang cocok dengan filter.",
+                "Ekspor PDF",
+                JOptionPane.INFORMATION_MESSAGE
+            );
+            return;
+        }
+
+        // Urutkan kelas A-Z, lalu nama siswa A-Z.
+        rows.sort((a, b) -> {
+            String kelasA = String.valueOf(tableModel.getValueAt(a, 2));
+            String kelasB = String.valueOf(tableModel.getValueAt(b, 2));
+
+            int hasilKelas = String.CASE_INSENSITIVE_ORDER.compare(
+                kelasA, kelasB
+            );
+
+            if (hasilKelas != 0) {
+                return hasilKelas;
+            }
+
+            String namaA = String.valueOf(tableModel.getValueAt(a, 1));
+            String namaB = String.valueOf(tableModel.getValueAt(b, 1));
+
+            return String.CASE_INSENSITIVE_ORDER.compare(namaA, namaB);
+        });
+
+        javax.swing.JFileChooser chooser =
+            new javax.swing.JFileChooser();
+
+        chooser.setDialogTitle("Simpan PDF Daftar Siswa");
+        String namaFile = selectedClassName.isEmpty()
+            ? "Daftar_Siswa_Semua_Kelas.pdf"
+            : "Daftar_Siswa_Kelas_"
+                + selectedClassName.replaceAll("[^a-zA-Z0-9_-]", "_")
+                + ".pdf";
+
+        chooser.setSelectedFile(new java.io.File(namaFile));
+
+        if (chooser.showSaveDialog(this)
+                != javax.swing.JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+
+        java.io.File output = chooser.getSelectedFile();
+
+        if (!output.getName().toLowerCase(
+                java.util.Locale.ROOT
+            ).endsWith(".pdf")) {
+            output = new java.io.File(
+                output.getParentFile(),
+                output.getName() + ".pdf"
+            );
+        }
+
+        if (output.exists()) {
+            int pilihan = JOptionPane.showConfirmDialog(
+                this,
+                "File sudah ada. Apakah ingin menggantinya?",
+                "Konfirmasi Timpa File",
+                JOptionPane.YES_NO_OPTION
+            );
+
+            if (pilihan != JOptionPane.YES_OPTION) {
+                return;
+            }
+        }
+
+        org.openpdf.text.Document document = null;
+        java.io.FileOutputStream stream = null;
+
+        try {
+            document = new org.openpdf.text.Document(
+                org.openpdf.text.PageSize.A4,
+                40, 40, 45, 40
+            );
+
+            stream = new java.io.FileOutputStream(output);
+
+            org.openpdf.text.pdf.PdfWriter.getInstance(
+                document,
+                stream
+            );
+
+            document.open();
+
+            org.openpdf.text.Font titleFont =
+                new org.openpdf.text.Font(
+                    org.openpdf.text.Font.HELVETICA,
+                    18,
+                    org.openpdf.text.Font.BOLD,
+                    new java.awt.Color(30, 65, 120)
+                );
+
+            org.openpdf.text.Font subtitleFont =
+                new org.openpdf.text.Font(
+                    org.openpdf.text.Font.HELVETICA,
+                    10,
+                    org.openpdf.text.Font.NORMAL,
+                    new java.awt.Color(90, 100, 115)
+                );
+
+            org.openpdf.text.Font infoFont =
+                new org.openpdf.text.Font(
+                    org.openpdf.text.Font.HELVETICA,
+                    9,
+                    org.openpdf.text.Font.NORMAL,
+                    new java.awt.Color(90, 100, 115)
+                );
+
+            org.openpdf.text.Font headerFont =
+                new org.openpdf.text.Font(
+                    org.openpdf.text.Font.HELVETICA,
+                    9,
+                    org.openpdf.text.Font.BOLD,
+                    java.awt.Color.WHITE
+                );
+
+            org.openpdf.text.Font bodyFont =
+                new org.openpdf.text.Font(
+                    org.openpdf.text.Font.HELVETICA,
+                    9,
+                    org.openpdf.text.Font.NORMAL,
+                    new java.awt.Color(40, 48, 60)
+                );
+
+            org.openpdf.text.Paragraph heading =
+                new org.openpdf.text.Paragraph(
+                    "DAFTAR SISWA",
+                    titleFont
+                );
+
+            heading.setAlignment(
+                org.openpdf.text.Element.ALIGN_CENTER
+            );
+            heading.setSpacingAfter(5);
+            document.add(heading);
+
+            org.openpdf.text.Paragraph subtitle =
+                new org.openpdf.text.Paragraph(
+                    "LAPORAN DATA PESERTA DIDIK",
+                    subtitleFont
+                );
+
+            subtitle.setAlignment(
+                org.openpdf.text.Element.ALIGN_CENTER
+            );
+            subtitle.setSpacingAfter(16);
+            document.add(subtitle);
+
+            String tanggalCetak =
+                new java.text.SimpleDateFormat(
+                    "dd MMMM yyyy",
+                    new java.util.Locale("id", "ID")
+                ).format(new java.util.Date());
+
+            String keteranganKelas = selectedClassName.isEmpty()
+                ? "Semua Kelas"
+                : "Kelas: " + selectedClassName;
+
+            org.openpdf.text.Paragraph info =
+                new org.openpdf.text.Paragraph(
+                    "Jumlah Siswa: " + rows.size()
+                    + "     " + keteranganKelas
+                    + "     Tanggal Cetak: " + tanggalCetak,
+                    infoFont
+                );
+
+            info.setSpacingAfter(12);
+            document.add(info);
+
+            org.openpdf.text.pdf.PdfPTable pdfTable =
+                new org.openpdf.text.pdf.PdfPTable(4);
+
+            pdfTable.setWidthPercentage(100);
+            pdfTable.setWidths(
+                new float[]{0.8f, 2.5f, 4.5f, 2.5f}
+            );
+            pdfTable.setHeaderRows(1);
+
+            String[] headers = {
+                "No.",
+                "NISN",
+                "Nama Siswa",
+                "Nama Kelas"
+            };
+
+            for (String header : headers) {
+                org.openpdf.text.pdf.PdfPCell cell =
+                    new org.openpdf.text.pdf.PdfPCell(
+                        new org.openpdf.text.Phrase(
+                            header,
+                            headerFont
+                        )
+                    );
+
+                cell.setBackgroundColor(
+                    new java.awt.Color(35, 75, 135)
+                );
+                cell.setHorizontalAlignment(
+                    org.openpdf.text.Element.ALIGN_CENTER
+                );
+                cell.setVerticalAlignment(
+                    org.openpdf.text.Element.ALIGN_MIDDLE
+                );
+                cell.setPadding(9);
+                cell.setBorderColor(
+                    new java.awt.Color(210, 220, 235)
+                );
+
+                pdfTable.addCell(cell);
+            }
+
+            int nomor = 0;
+
+            for (Integer r : rows) {
+                nomor++;
+
+                Object[] values = {
+                    nomor,
+                    tableModel.getValueAt(r, 0),
+                    tableModel.getValueAt(r, 1),
+                    tableModel.getValueAt(r, 2)
+                };
+
+                for (int c = 0; c < values.length; c++) {
+                    String value = values[c] == null
+                        ? "-"
+                        : values[c].toString();
+
+                    org.openpdf.text.pdf.PdfPCell cell =
+                        new org.openpdf.text.pdf.PdfPCell(
+                            new org.openpdf.text.Phrase(
+                                value,
+                                bodyFont
+                            )
+                        );
+
+                    cell.setPadding(8);
+                    cell.setVerticalAlignment(
+                        org.openpdf.text.Element.ALIGN_MIDDLE
+                    );
+                    cell.setBorderColor(
+                        new java.awt.Color(220, 226, 235)
+                    );
+
+                    if (nomor % 2 == 0) {
+                        cell.setBackgroundColor(
+                            new java.awt.Color(240, 245, 252)
+                        );
+                    } else {
+                        cell.setBackgroundColor(
+                            java.awt.Color.WHITE
+                        );
+                    }
+
+                    if (c == 0) {
+                        cell.setHorizontalAlignment(
+                            org.openpdf.text.Element.ALIGN_CENTER
+                        );
+                    }
+
+                    pdfTable.addCell(cell);
+                }
+            }
+
+            document.add(pdfTable);
+            document.close();
+            document = null;
+            stream.close();
+            stream = null;
+
+            JOptionPane.showMessageDialog(
+                this,
+                "PDF daftar siswa berhasil dibuat:\n"
+                    + output.getAbsolutePath(),
+                "Ekspor PDF Berhasil",
+                JOptionPane.INFORMATION_MESSAGE
+            );
+
+        } catch (Exception ex) {
+            ex.printStackTrace();
+
+            JOptionPane.showMessageDialog(
+                this,
+                "Gagal membuat PDF daftar siswa:\n"
+                    + ex.getMessage(),
+                "Ekspor PDF",
+                JOptionPane.ERROR_MESSAGE
+            );
+
+        } finally {
+            if (document != null && document.isOpen()) {
+                document.close();
+            }
+
+            if (stream != null) {
+                try {
+                    stream.close();
+                } catch (java.io.IOException ignored) {
+                }
+            }
+        }
+    }
     private void exportGuruPdf() {
         if (!"Cetak Daftar Guru".equals(title)) {
             return;
