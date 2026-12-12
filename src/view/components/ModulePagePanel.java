@@ -79,6 +79,7 @@ public class ModulePagePanel extends JPanel {
     private JadwalKelasOption selectedJadwalClass;
     private CardLayout contentCardLayout;
     private javax.swing.table.DefaultTableModel studentDetailModel;
+    private final List<JsonObject> detailGradeRecords = new ArrayList<>();
     private JTable studentDetailTable;
     private String selectedDetailStudentName = "";
     private String selectedDetailClassName = "";
@@ -94,6 +95,11 @@ public class ModulePagePanel extends JPanel {
     private final String[] editKeys;
     private final String reportEndpoint;
     private final List<JsonObject> records = new ArrayList<>();
+
+    // Data khusus menu Kelola Nilai Siswa
+    private final List<JsonObject> siswaRecords = new ArrayList<>();
+    private final List<JsonObject> nilaiRecords = new ArrayList<>();
+    private Long selectedManageStudentId = null;
     private final List<Long> displayedStudentIds = new ArrayList<>();
     private boolean busy = false;
     private final boolean paginationEnabled;
@@ -106,6 +112,11 @@ public class ModulePagePanel extends JPanel {
     private final JComboBox<String> kelasSiswaFilter = new JComboBox<>();
     private String selectedClassName = "";
     private boolean updatingClassSiswaFilter = false;
+
+    // Filter khusus Kelola Nilai Siswa
+    private final JComboBox<String> kelasKelolaNilaiFilter = new JComboBox<>();
+    private String selectedKelolaNilaiClassName = "";
+    private boolean updatingKelolaNilaiFilter = false;
 
     // Filter khusus Cetak Jadwal per Kelas
     private final JComboBox<LookupOption> kelasJadwalFilter =
@@ -273,6 +284,42 @@ public class ModulePagePanel extends JPanel {
             ));
         }
 
+        if (isNilaiForm()) {
+            table.addMouseListener(new java.awt.event.MouseAdapter() {
+                @Override
+                public void mouseClicked(java.awt.event.MouseEvent e) {
+                    if (e.getClickCount() != 2
+                            || !javax.swing.SwingUtilities.isLeftMouseButton(e)) {
+                        return;
+                    }
+
+                    int viewRow = table.rowAtPoint(e.getPoint());
+                    if (viewRow < 0) return;
+
+                    int modelRow = table.convertRowIndexToModel(viewRow);
+
+                    if (modelRow < 0 || modelRow >= siswaRecords.size()) {
+                        return;
+                    }
+
+                    JsonObject siswa = siswaRecords.get(modelRow);
+
+                    if (!siswa.has("id_siswa")
+                            || siswa.get("id_siswa").isJsonNull()) {
+                        return;
+                    }
+
+                    selectedManageStudentId =
+                        siswa.get("id_siswa").getAsLong();
+
+                    showStudentGrades(selectedManageStudentId);
+                }
+            });
+
+            table.setToolTipText(
+                "Klik dua kali nama siswa untuk mengelola seluruh nilainya."
+            );
+        }
         if (isLaporanNilai()) {
             table.addMouseListener(new java.awt.event.MouseAdapter() {
                 @Override
@@ -802,6 +849,12 @@ public class ModulePagePanel extends JPanel {
                 e -> exportCsv(),
                 true
             ));
+        } else if (isNilaiForm()) {
+            actions.add(createButton(
+                "Muat Ulang",
+                e -> loadData(),
+                false
+            ));
         } else {
             actions.add(createButton(
                 "Tambah",
@@ -942,6 +995,28 @@ public class ModulePagePanel extends JPanel {
 
             searchWrapper.add(guruFilter);
             searchWrapper.add(mapelFilter);
+        }
+
+        if (isNilaiForm()) {
+            kelasKelolaNilaiFilter.addItem("Semua Kelas");
+            kelasKelolaNilaiFilter.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+            kelasKelolaNilaiFilter.setPreferredSize(new Dimension(145, 36));
+            kelasKelolaNilaiFilter.setFocusable(false);
+            kelasKelolaNilaiFilter.setToolTipText("Filter siswa berdasarkan kelas");
+
+            kelasKelolaNilaiFilter.addActionListener(e -> {
+                if (updatingKelolaNilaiFilter) return;
+
+                String selected = (String) kelasKelolaNilaiFilter.getSelectedItem();
+                selectedKelolaNilaiClassName =
+                    selected == null || "Semua Kelas".equals(selected)
+                        ? "" : selected;
+
+                currentPage = 1;
+                refreshPagination();
+            });
+
+            searchWrapper.add(kelasKelolaNilaiFilter);
         }
 
         if (isLaporanSiswa()) {
@@ -1114,6 +1189,14 @@ public class ModulePagePanel extends JPanel {
                         return matchesSearch && matchesGuru && matchesMapel;
                     }
 
+        if (isNilaiForm()) {
+            String namaKelas = String.valueOf(entry.getValue(1)).trim();
+            boolean matchesKelas =
+                selectedKelolaNilaiClassName.isEmpty()
+                || selectedKelolaNilaiClassName.equalsIgnoreCase(namaKelas);
+            return matchesSearch && matchesKelas;
+        }
+
                     if (isLaporanSiswa()) {
                         String namaKelas =
                             String.valueOf(entry.getValue(2)).trim();
@@ -1250,6 +1333,12 @@ public class ModulePagePanel extends JPanel {
             return;
         }
 
+        // Alur khusus menu Kelola Nilai Siswa
+        if (isNilaiForm()) {
+            loadKelolaNilaiData();
+            return;
+        }
+
         if (isLaporanNilai() && !nilaiFilterOptionsLoaded) {
             refreshLaporanNilaiFilterOptions();
             return;
@@ -1382,6 +1471,126 @@ public class ModulePagePanel extends JPanel {
                 JOptionPane.ERROR_MESSAGE
             );
         });
+    }
+
+    private void refreshKelolaNilaiClassOptions() {
+        if (!isNilaiForm()) return;
+
+        updatingKelolaNilaiFilter = true;
+
+        java.util.Set<String> daftarKelas = new java.util.TreeSet<>(
+            String.CASE_INSENSITIVE_ORDER
+        );
+
+        for (JsonObject siswa : siswaRecords) {
+            if (siswa.has("nama_kelas") && !siswa.get("nama_kelas").isJsonNull()) {
+                String namaKelas = siswa.get("nama_kelas").getAsString().trim();
+                if (!namaKelas.isEmpty()) {
+                    daftarKelas.add(namaKelas);
+                }
+            }
+        }
+
+        kelasKelolaNilaiFilter.removeAllItems();
+        kelasKelolaNilaiFilter.addItem("Semua Kelas");
+
+        for (String namaKelas : daftarKelas) {
+            kelasKelolaNilaiFilter.addItem(namaKelas);
+        }
+
+        selectedKelolaNilaiClassName = "";
+        kelasKelolaNilaiFilter.setSelectedIndex(0);
+        updatingKelolaNilaiFilter = false;
+    }
+
+    private void loadKelolaNilaiData() {
+        if (busy) return;
+
+        busy = true;
+        setStatus("Memuat daftar siswa dan data nilai...");
+
+        ApiWorker.execute(
+            () -> {
+                JsonElement siswaData = SiejaApi.getInstance()
+                    .client.get("/api/siswa");
+
+                JsonElement nilaiData = SiejaApi.getInstance()
+                    .client.get("/api/nilai-siswa");
+
+                if (siswaData == null || !siswaData.isJsonArray()
+                        || nilaiData == null || !nilaiData.isJsonArray()) {
+                    throw new IllegalStateException(
+                        "Respons daftar siswa atau data nilai tidak valid."
+                    );
+                }
+
+                return new JsonArray[]{
+                    siswaData.getAsJsonArray(),
+                    nilaiData.getAsJsonArray()
+                };
+            },
+            data -> {
+                busy = false;
+
+                siswaRecords.clear();
+                nilaiRecords.clear();
+                records.clear();
+                displayedStudentIds.clear();
+                tableModel.setRowCount(0);
+
+                for (JsonElement element : data[0]) {
+                    if (!element.isJsonObject()) continue;
+
+                    JsonObject siswa = element.getAsJsonObject();
+
+                    if (!siswa.has("id_siswa")
+                            || siswa.get("id_siswa").isJsonNull()) {
+                        continue;
+                    }
+
+                    siswaRecords.add(siswa);
+                    records.add(siswa);
+
+                    String nama = siswa.has("nama")
+                            && !siswa.get("nama").isJsonNull()
+                        ? siswa.get("nama").getAsString() : "";
+
+                    String kelas = siswa.has("nama_kelas")
+                            && !siswa.get("nama_kelas").isJsonNull()
+                        ? siswa.get("nama_kelas").getAsString() : "";
+
+                    tableModel.addRow(new Object[]{nama, kelas});
+                }
+
+            refreshKelolaNilaiClassOptions();
+
+                for (JsonElement element : data[1]) {
+                    if (!element.isJsonObject()) continue;
+                    nilaiRecords.add(element.getAsJsonObject());
+                }
+
+                setStatus(
+                    "Berhasil memuat " + siswaRecords.size()
+                    + " siswa dan " + nilaiRecords.size() + " data nilai."
+                );
+
+                if (paginationEnabled) {
+                    currentPage = 1;
+                    refreshPagination();
+                }
+            },
+            error -> {
+                busy = false;
+                setStatus("Gagal memuat data: " + error.getMessage());
+
+                JOptionPane.showMessageDialog(
+                    this,
+                    error.getMessage(),
+                    "Kesalahan API",
+                    JOptionPane.ERROR_MESSAGE
+                );
+            }
+        );
     }
     private boolean isLaporanSiswa() {
         return reportMode
@@ -1791,16 +2000,23 @@ public class ModulePagePanel extends JPanel {
     }
 
     private void showFormWithGuru(boolean edit, JsonArray guruData, JsonArray siswaData, JsonArray mapelData) {
-        int selected = table.getSelectedRow();
+        int selected = isNilaiForm()
+            ? (studentDetailTable == null ? -1 : studentDetailTable.getSelectedRow())
+            : table.getSelectedRow();
         if (edit && selected < 0) {
             JOptionPane.showMessageDialog(this,
                 "Pilih data yang ingin diubah terlebih dahulu.");
             return;
         }
 
-        JsonObject current = edit
-            ? records.get(table.convertRowIndexToModel(selected))
-            : new JsonObject();
+        JsonObject current = new JsonObject();
+
+        if (edit && isNilaiForm()) {
+            int modelRow = studentDetailTable.convertRowIndexToModel(selected);
+            current = detailGradeRecords.get(modelRow);
+        } else if (edit) {
+            current = records.get(table.convertRowIndexToModel(selected));
+        }
 
         JPanel form = new JPanel(
             new java.awt.GridLayout(editKeys.length, 2, 8, 8)
@@ -1848,8 +2064,19 @@ public class ModulePagePanel extends JPanel {
                 }
 
                 inputs[i] = combo;
-            } else if (isNilaiForm()
-                    && ("id_siswa".equals(key) || "id_mapel".equals(key))) {
+            } else if (isNilaiForm() && "id_siswa".equals(key)) {
+                String namaSiswa = selectedDetailStudentName;
+                String kelasSiswa = selectedDetailClassName;
+
+                JLabel identitasSiswa = new JLabel(
+                    namaSiswa + (kelasSiswa == null || kelasSiswa.isEmpty()
+                        ? "" : " (" + kelasSiswa + ")")
+                );
+
+                inputs[i] = identitasSiswa;
+                form.add(identitasSiswa);
+                continue;
+            } else if (isNilaiForm() && "id_mapel".equals(key)) {
 
                 boolean pilihanSiswa = "id_siswa".equals(key);
                 JsonArray options = pilihanSiswa ? siswaData : mapelData;
@@ -2025,8 +2252,25 @@ public class ModulePagePanel extends JPanel {
                 continue;
             }
 
-            if (isNilaiForm()
-                    && ("id_siswa".equals(key) || "id_mapel".equals(key))) {
+            if (isNilaiForm() && "id_siswa".equals(key)) {
+                Long siswaId = selectedManageStudentId;
+
+                if (edit && current.has("id_siswa")
+                        && !current.get("id_siswa").isJsonNull()) {
+                    siswaId = current.get("id_siswa").getAsLong();
+                }
+
+                if (siswaId == null) {
+                    JOptionPane.showMessageDialog(this,
+                        "Identitas siswa tidak ditemukan.");
+                    return;
+                }
+
+                payload.put(key, siswaId);
+                continue;
+            }
+
+            if (isNilaiForm() && "id_mapel".equals(key)) {
                 @SuppressWarnings("unchecked")
                 JComboBox<LookupOption> combo =
                     (JComboBox<LookupOption>) inputs[i];
@@ -2036,14 +2280,13 @@ public class ModulePagePanel extends JPanel {
 
                 if (option == null || option.id == null) {
                     JOptionPane.showMessageDialog(this,
-                        "Pilih " + labelFor(key) + " terlebih dahulu.");
+                        "Pilih mata pelajaran terlebih dahulu.");
                     return;
                 }
 
                 payload.put(key, option.id);
                 continue;
             }
-
             String value = ((JTextField) inputs[i]).getText().trim();
 
             if (value.isEmpty()) {
@@ -2099,7 +2342,11 @@ public class ModulePagePanel extends JPanel {
                 busy = false;
                 JOptionPane.showMessageDialog(this,
                     "Data berhasil disimpan.");
-                loadData();
+                if (isNilaiForm()) {
+                    reloadSelectedStudentGrades();
+                } else {
+                    loadData();
+                }
             },
             error -> {
                 busy = false;
@@ -2179,10 +2426,37 @@ public class ModulePagePanel extends JPanel {
         selectedDetailStudentName = "Siswa";
         selectedDetailClassName = "";
 
+        if (isNilaiForm()) {
+            selectedManageStudentId = idSiswa;
+            detailGradeRecords.clear();
+
+            for (JsonObject siswa : siswaRecords) {
+                if (!siswa.has("id_siswa")
+                        || siswa.get("id_siswa").isJsonNull()
+                        || siswa.get("id_siswa").getAsLong() != idSiswa.longValue()) {
+                    continue;
+                }
+
+                if (siswa.has("nama") && !siswa.get("nama").isJsonNull()) {
+                    selectedDetailStudentName = siswa.get("nama").getAsString();
+                }
+
+                if (siswa.has("nama_kelas") && !siswa.get("nama_kelas").isJsonNull()) {
+                    selectedDetailClassName = siswa.get("nama_kelas").getAsString();
+                }
+
+                break;
+            }
+        }
+
         double totalNilai = 0;
         int jumlahNilai = 0;
 
-        for (JsonObject obj : records) {
+        List<JsonObject> sourceGrades = isNilaiForm()
+            ? nilaiRecords
+            : records;
+
+        for (JsonObject obj : sourceGrades) {
             if (!obj.has("id_siswa") || obj.get("id_siswa").isJsonNull()) {
                 continue;
             }
@@ -2197,6 +2471,10 @@ public class ModulePagePanel extends JPanel {
 
             if (obj.has("nama_kelas") && !obj.get("nama_kelas").isJsonNull()) {
                 selectedDetailClassName = obj.get("nama_kelas").getAsString();
+            }
+
+            if (isNilaiForm()) {
+                detailGradeRecords.add(obj);
             }
 
             String nilaiAkhir = obj.has("nilai_akhir") && !obj.get("nilai_akhir").isJsonNull()
@@ -2224,8 +2502,7 @@ public class ModulePagePanel extends JPanel {
                 nilaiAkhir.isEmpty() ? "-" : nilaiAkhir
             });
         }
-
-        if (studentDetailModel.getRowCount() == 0) {
+        if (studentDetailModel.getRowCount() == 0 && !isNilaiForm()) {
             JOptionPane.showMessageDialog(
                 this,
                 "Data nilai siswa tidak ditemukan.",
@@ -2362,23 +2639,37 @@ public class ModulePagePanel extends JPanel {
         tableSection.add(tableTitle, BorderLayout.NORTH);
         tableSection.add(detailScroll, BorderLayout.CENTER);
 
-        // Tombol ekspor dan cetak
         JPanel actionPanel = new JPanel(new java.awt.FlowLayout(
             java.awt.FlowLayout.RIGHT, 8, 0
         ));
         actionPanel.setOpaque(false);
 
-        JButton btnExport = new JButton("Ekspor CSV");
-        btnExport.setFocusPainted(false);
-        btnExport.setFont(new Font("Segoe UI", Font.PLAIN, 12));
-        btnExport.addActionListener(e -> exportStudentGradesCsv());
+        if (isNilaiForm()) {
+            JButton btnTambah = new JButton("Tambah Nilai");
+            JButton btnUbah = new JButton("Ubah Nilai");
+            JButton btnHapus = new JButton("Hapus Nilai");
 
-        JButton btnPrint = new JButton("Cetak / Simpan PDF");
-        btnPrint.setFocusPainted(false);
-        btnPrint.setFont(new Font("Segoe UI", Font.PLAIN, 12));
-        btnPrint.addActionListener(e -> cetakRaporLengkap(rataRata));
-        actionPanel.add(btnExport);
-        actionPanel.add(btnPrint);
+            btnTambah.addActionListener(e -> showForm(false));
+            btnUbah.addActionListener(e -> showForm(true));
+            btnHapus.addActionListener(e -> deleteSelected());
+
+            actionPanel.add(btnTambah);
+            actionPanel.add(btnUbah);
+            actionPanel.add(btnHapus);
+        } else {
+            JButton btnExport = new JButton("Ekspor CSV");
+            btnExport.setFocusPainted(false);
+            btnExport.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+            btnExport.addActionListener(e -> exportStudentGradesCsv());
+
+            JButton btnPrint = new JButton("Cetak / Simpan PDF");
+            btnPrint.setFocusPainted(false);
+            btnPrint.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+            btnPrint.addActionListener(e -> cetakRaporLengkap(rataRata));
+
+            actionPanel.add(btnExport);
+            actionPanel.add(btnPrint);
+        }
 
         JPanel centerPanel = new JPanel(new BorderLayout(0, 7));
         centerPanel.setOpaque(false);
@@ -2395,6 +2686,55 @@ public class ModulePagePanel extends JPanel {
         contentCards.repaint();
     }
 
+    private void reloadSelectedStudentGrades() {
+        Long studentId = selectedManageStudentId;
+
+        if (studentId == null) {
+            loadData();
+            return;
+        }
+
+        busy = true;
+        setStatus("Memuat ulang nilai siswa...");
+
+        ApiWorker.execute(
+            () -> {
+                JsonElement response =
+                    SiejaApi.getInstance().client.get("/api/nilai-siswa");
+
+                if (response == null || !response.isJsonArray()) {
+                    throw new IllegalStateException(
+                        "Respons daftar nilai tidak valid."
+                    );
+                }
+
+                return response.getAsJsonArray();
+            },
+            data -> {
+                busy = false;
+                nilaiRecords.clear();
+
+                for (JsonElement item : data) {
+                    if (item != null && item.isJsonObject()) {
+                        nilaiRecords.add(item.getAsJsonObject());
+                    }
+                }
+
+                showStudentGrades(studentId);
+                setStatus("Data nilai siswa berhasil diperbarui.");
+            },
+            error -> {
+                busy = false;
+                JOptionPane.showMessageDialog(
+                    this,
+                    error.getMessage(),
+                    "Gagal memuat nilai",
+                    JOptionPane.ERROR_MESSAGE
+                );
+                setStatus("Gagal memuat ulang nilai siswa.");
+            }
+        );
+    }
     private JPanel createStudentSummaryCard(
         String title,
         String value,
@@ -2778,6 +3118,79 @@ public class ModulePagePanel extends JPanel {
     }
     private void deleteSelected() {
         if (endpoint == null) return;
+
+        if (isNilaiForm()) {
+            if (studentDetailTable == null) {
+                JOptionPane.showMessageDialog(this,
+                    "Tabel detail nilai belum tersedia.");
+                return;
+            }
+
+            int selectedDetail = studentDetailTable.getSelectedRow();
+
+            if (selectedDetail < 0) {
+                JOptionPane.showMessageDialog(this,
+                    "Pilih nilai yang ingin dihapus terlebih dahulu.");
+                return;
+            }
+
+            int modelRow = studentDetailTable.convertRowIndexToModel(
+                selectedDetail
+            );
+
+            if (modelRow < 0 || modelRow >= detailGradeRecords.size()) {
+                JOptionPane.showMessageDialog(this,
+                    "Data nilai yang dipilih tidak ditemukan.");
+                return;
+            }
+
+            JsonObject selectedGrade = detailGradeRecords.get(modelRow);
+
+            if (!selectedGrade.has("id_nilai")
+                    || selectedGrade.get("id_nilai").isJsonNull()) {
+                JOptionPane.showMessageDialog(this,
+                    "ID nilai tidak ditemukan.");
+                return;
+            }
+
+            long gradeId = selectedGrade.get("id_nilai").getAsLong();
+
+            int confirm = JOptionPane.showConfirmDialog(
+                this,
+                "Yakin ingin menghapus nilai mata pelajaran ini?",
+                "Konfirmasi Hapus Nilai",
+                JOptionPane.YES_NO_OPTION
+            );
+
+            if (confirm != JOptionPane.YES_OPTION) return;
+
+            busy = true;
+            setStatus("Menghapus nilai siswa...");
+
+            ApiWorker.execute(
+                () -> SiejaApi.getInstance().client.delete(
+                    endpoint + "?id=" + gradeId
+                ),
+                data -> {
+                    busy = false;
+                    JOptionPane.showMessageDialog(this,
+                        "Nilai berhasil dihapus.");
+                    reloadSelectedStudentGrades();
+                },
+                error -> {
+                    busy = false;
+                    JOptionPane.showMessageDialog(
+                        this,
+                        error.getMessage(),
+                        "Gagal menghapus nilai",
+                        JOptionPane.ERROR_MESSAGE
+                    );
+                    setStatus("Penghapusan nilai gagal.");
+                }
+            );
+
+            return;
+        }
         int selected = table.getSelectedRow();
         if (selected < 0) { JOptionPane.showMessageDialog(this, "Pilih data yang ingin dihapus."); return; }
         JsonObject current = records.get(table.convertRowIndexToModel(selected));
@@ -3969,6 +4382,8 @@ public class ModulePagePanel extends JPanel {
         status.setText(message);
     }
 }
+
+
 
 
 
