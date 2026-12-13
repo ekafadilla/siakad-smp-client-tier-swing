@@ -1,5 +1,6 @@
 package view.modul.akademik.jadwal;
 
+import api.RealtimeClient;
 import api.SiejaApi;
 import worker.ApiWorker;
 import view.component.PagerBar;
@@ -60,6 +61,44 @@ public class KelolaJadwalPanel extends JPanel {
 
     private int currentPage = 0;
     private boolean busy = false;
+    private boolean backgroundRefresh = false;
+
+    // Jadwal menampilkan nama guru/mapel/kelas/hari, jadi semua resource tsb dipantau.
+    private static final java.util.Set<String> WATCHED = java.util.Set.of(
+        "jadwal", "hari", "kelas", "ampu-mapel", "guru", "mapel"
+    );
+    private final javax.swing.Timer realtimeTimer = createRealtimeTimer();
+    private final RealtimeClient.ChangeListener realtimeListener = (resource, action) -> {
+        if (RealtimeClient.RESYNC.equals(resource) || WATCHED.contains(resource)) {
+            realtimeTimer.restart();
+        }
+    };
+
+    private javax.swing.Timer createRealtimeTimer() {
+        javax.swing.Timer timer = new javax.swing.Timer(500, e -> {
+            if (busy) {
+                realtimeTimer.restart(); // sedang memuat/menyimpan: coba lagi sebentar lagi
+                return;
+            }
+            backgroundRefresh = true;
+            loadData();
+        });
+        timer.setRepeats(false);
+        return timer;
+    }
+
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        RealtimeClient.getInstance().addListener(realtimeListener);
+    }
+
+    @Override
+    public void removeNotify() {
+        RealtimeClient.getInstance().removeListener(realtimeListener);
+        realtimeTimer.stop();
+        super.removeNotify();
+    }
 
     public KelolaJadwalPanel() {
         setLayout(new BorderLayout(0, 16));
@@ -371,7 +410,9 @@ public class KelolaJadwalPanel extends JPanel {
         if (busy) return;
 
         busy = true;
-        statusLabel.setText("Memuat data jadwal dan referensi...");
+        final boolean silent = backgroundRefresh;
+        backgroundRefresh = false;
+        statusLabel.setText(silent ? "Menyinkronkan data..." : "Memuat data jadwal dan referensi...");
 
         ApiWorker.execute(() -> {
             JsonElement jadwal = SiejaApi.getInstance().jadwal.getAll();
@@ -422,6 +463,7 @@ public class KelolaJadwalPanel extends JPanel {
         }, error -> {
             busy = false;
             statusLabel.setText("Gagal memuat data jadwal.");
+            if (silent) return; // refresh latar belakang: tanpa dialog
             JOptionPane.showMessageDialog(
                 this,
                 error.getMessage(),
@@ -450,9 +492,34 @@ public class KelolaJadwalPanel extends JPanel {
     }
 
     private void updateFilterOptions() {
+        // Simpan pilihan filter saat ini agar refresh realtime tidak mereset filter pengguna.
+        long oldHari = selectedChoiceId(filterHari);
+        long oldKelas = selectedChoiceId(filterKelas);
+        long oldAmpu = selectedChoiceId(filterAmpu);
+
         setComboOptions(filterHari, hariOptions);
         setComboOptions(filterKelas, kelasOptions);
         setComboOptions(filterAmpu, ampuOptions);
+
+        selectChoiceById(filterHari, oldHari);
+        selectChoiceById(filterKelas, oldKelas);
+        selectChoiceById(filterAmpu, oldAmpu);
+    }
+
+    private static long selectedChoiceId(JComboBox<Choice> combo) {
+        Choice selected = (Choice) combo.getSelectedItem();
+        return selected == null ? -1 : selected.id;
+    }
+
+    private static void selectChoiceById(JComboBox<Choice> combo, long id) {
+        if (id == -1) return;
+
+        for (int i = 0; i < combo.getItemCount(); i++) {
+            if (combo.getItemAt(i).id == id) {
+                combo.setSelectedIndex(i);
+                return;
+            }
+        }
     }
 
     private void setComboOptions(

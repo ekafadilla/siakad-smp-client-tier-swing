@@ -71,7 +71,7 @@ public class KelolaGuruPanel extends JPanel {
     private final javax.swing.Timer searchTimer = once(350, e -> { page = 1; loadGuruFromApi(); });
     private final javax.swing.Timer realtimeTimer = once(300, e -> loadGuruFromApi());
     private final RealtimeClient.ChangeListener realtimeListener = (resource, action) -> {
-        if ("guru".equals(resource)) {
+        if (RealtimeClient.RESYNC.equals(resource) || "guru".equals(resource)) {
             realtimeTimer.restart();
         }
     };

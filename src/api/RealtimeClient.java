@@ -16,17 +16,16 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.SwingUtilities;
 
-/**
- * Klien WebSocket untuk menerima event realtime dari SIEJA WebSocket Server.
- * Otomatis tersambung ulang jika server mati/hidup kembali.
- * URL dapat diubah dengan -Dsieja.ws.url=ws://host:port (bawaan ws://127.0.0.1:3000).
- */
+
 public final class RealtimeClient implements WebSocket.Listener {
 
     /** Dipanggil di EDT setiap ada perubahan data di Application Tier. */
     public interface ChangeListener {
         void onChange(String resource, String action);
     }
+
+    /** Nama resource khusus: "muat ulang semuanya" (dikirim setelah koneksi tersambung kembali). */
+    public static final String RESYNC = "*";
 
     private static final RealtimeClient INSTANCE = new RealtimeClient();
 
@@ -43,6 +42,7 @@ public final class RealtimeClient implements WebSocket.Listener {
     private final AtomicBoolean reconnectQueued = new AtomicBoolean(false);
     private final StringBuilder buffer = new StringBuilder();
     private volatile boolean connected = false;
+    private volatile boolean everConnected = false;
 
     private RealtimeClient() {
     }
@@ -100,6 +100,15 @@ public final class RealtimeClient implements WebSocket.Listener {
     @Override
     public void onOpen(WebSocket webSocket) {
         connected = true;
+
+        if (everConnected) {
+            SwingUtilities.invokeLater(() -> {
+                for (ChangeListener listener : listeners) {
+                    listener.onChange(RESYNC, "reconnected");
+                }
+            });
+        }
+        everConnected = true;
         synchronized (buffer) {
             buffer.setLength(0);
         }

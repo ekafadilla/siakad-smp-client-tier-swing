@@ -39,6 +39,7 @@ import java.util.ArrayList;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonArray;
+import api.RealtimeClient;
 import api.SiejaApi;
 import worker.ApiWorker;
 import javax.swing.RowFilter;
@@ -102,6 +103,20 @@ public class ModulePagePanel extends JPanel {
     private Long selectedManageStudentId = null;
     private final List<Long> displayedStudentIds = new ArrayList<>();
     private boolean busy = false;
+
+    // ---- Realtime: muat ulang otomatis saat data berubah di client lain ----
+    private Set<String> watchedResources = java.util.Collections.emptySet();
+    private boolean backgroundRefresh = false;
+    private int pageToRestore = -1;
+    private boolean jadwalDetailVisible = false;
+    private boolean studentDetailVisible = false;
+    private final javax.swing.Timer realtimeTimer = createRealtimeTimer();
+    private final RealtimeClient.ChangeListener realtimeListener = (resource, action) -> {
+        if (RealtimeClient.RESYNC.equals(resource) || watchedResources.contains(resource)) {
+            realtimeTimer.restart();
+        }
+    };
+
     private final boolean paginationEnabled;
     private final PagerBar pagerBar;
     private RowFilter<DefaultTableModel, Integer> searchFilter;
@@ -175,6 +190,7 @@ public class ModulePagePanel extends JPanel {
         this.reportEndpoint = reportEndpoint;
         this.paginationEnabled = paginationEnabled;
         this.pagerBar = paginationEnabled ? new PagerBar() : null;
+        this.watchedResources = resolveWatchedResources();
         setLayout(new BorderLayout(0, 18));
         setBackground(Color.WHITE);
         setBorder(BorderFactory.createEmptyBorder(24, 24, 24, 24));
@@ -411,6 +427,93 @@ public class ModulePagePanel extends JPanel {
         }
     }
 
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        RealtimeClient.getInstance().addListener(realtimeListener);
+    }
+
+    @Override
+    public void removeNotify() {
+        RealtimeClient.getInstance().removeListener(realtimeListener);
+        realtimeTimer.stop();
+        super.removeNotify();
+    }
+
+    private javax.swing.Timer createRealtimeTimer() {
+        javax.swing.Timer timer = new javax.swing.Timer(500, e -> refreshFromRealtime());
+        timer.setRepeats(false);
+        return timer;
+    }
+
+    /** Resource apa saja yang datanya tampil di panel ini (termasuk nama relasi seperti wali kelas). */
+    private Set<String> resolveWatchedResources() {
+        Set<String> w = new HashSet<>();
+
+        if (endpoint != null && endpoint.startsWith("/api/")) {
+            w.add(endpoint.substring("/api/".length()));
+        }
+
+        if (isKelasForm()) {
+            w.add("guru");
+        }
+
+        if (isAmpuMapelForm()) {
+            w.add("guru");
+            w.add("mapel");
+        }
+
+        if (isNilaiForm() || isLaporanNilai()) {
+            w.add("nilai-siswa");
+            w.add("siswa");
+            w.add("kelas");
+            w.add("mapel");
+        }
+
+        if (isLaporanSiswa()) {
+            w.add("kelas");
+        }
+
+        if (isLaporanJadwal()) {
+            w.add("jadwal");
+            w.add("hari");
+            w.add("kelas");
+            w.add("guru");
+            w.add("mapel");
+            w.add("ampu-mapel");
+        }
+
+        return w;
+    }
+
+    /** Dipanggil (di EDT) setelah ada perubahan data. Menjaga halaman, filter, dan pencarian saat ini. */
+    private void refreshFromRealtime() {
+        if (endpoint == null && reportEndpoint == null) return;
+
+        if (busy) {
+            realtimeTimer.restart(); // sedang memuat/menyimpan: coba lagi sebentar lagi
+            return;
+        }
+
+        if (isLaporanJadwal()) {
+            refreshLaporanJadwalClassOptions();
+
+            if (jadwalDetailVisible && selectedJadwalClass != null) {
+                showJadwalClassDetail(selectedJadwalClass);
+            }
+
+            return;
+        }
+
+        if (isLaporanNilai()) {
+            nilaiFilterOptionsLoaded = false; // daftar kelas pada filter ikut disegarkan
+        }
+
+        backgroundRefresh = true;
+        pageToRestore = paginationEnabled ? currentPage : -1;
+        loadData();
+    }
+
     private JPanel createHeading(String title, String description) {
         JPanel heading = new JPanel(new BorderLayout(0, 7));
         heading.setOpaque(false);
@@ -591,6 +694,7 @@ public class ModulePagePanel extends JPanel {
         kembali.setFont(new Font("Segoe UI", Font.PLAIN, 12));
         kembali.setFocusPainted(false);
         kembali.addActionListener(e -> {
+            jadwalDetailVisible = false;
             contentCardLayout.show(
                 contentCards,
                 "DAFTAR_KELAS_JADWAL"
@@ -695,6 +799,7 @@ public class ModulePagePanel extends JPanel {
         if (kelas == null) return;
 
         selectedJadwalClass = kelas;
+        jadwalDetailVisible = true;
 
         jadwalDetailModel.setRowCount(0);
 
@@ -1350,7 +1455,11 @@ public class ModulePagePanel extends JPanel {
         }
 
         busy = true;
-        setStatus("Memuat data dari Application Tier...");
+        final boolean silent = backgroundRefresh;
+        final int restorePage = pageToRestore;
+        backgroundRefresh = false;
+        pageToRestore = -1;
+        setStatus(silent ? "Menyinkronkan data..." : "Memuat data dari Application Tier...");
 
         ApiWorker.execute(() -> {
             if (reportEndpoint != null) {
@@ -1449,7 +1558,7 @@ public class ModulePagePanel extends JPanel {
             }
 
             if (paginationEnabled) {
-                currentPage = 1;
+                currentPage = restorePage > 0 ? restorePage : 1;
                 refreshPagination();
             }
 
@@ -1464,6 +1573,8 @@ public class ModulePagePanel extends JPanel {
             busy = false;
             setStatus("Gagal memuat data: " + error.getMessage());
 
+            if (silent) return; // refresh latar belakang: jangan ganggu pengguna dengan dialog
+
             JOptionPane.showMessageDialog(
                 this,
                 error.getMessage(),
@@ -1477,6 +1588,8 @@ public class ModulePagePanel extends JPanel {
         if (!isNilaiForm()) return;
 
         updatingKelolaNilaiFilter = true;
+
+        final String previousClass = selectedKelolaNilaiClassName;
 
         java.util.Set<String> daftarKelas = new java.util.TreeSet<>(
             String.CASE_INSENSITIVE_ORDER
@@ -1500,6 +1613,18 @@ public class ModulePagePanel extends JPanel {
 
         selectedKelolaNilaiClassName = "";
         kelasKelolaNilaiFilter.setSelectedIndex(0);
+
+        // Pertahankan kelas yang sedang dipilih jika masih ada (penting untuk refresh realtime).
+        if (previousClass != null && !previousClass.isEmpty()) {
+            for (String namaKelas : daftarKelas) {
+                if (namaKelas.equalsIgnoreCase(previousClass)) {
+                    kelasKelolaNilaiFilter.setSelectedItem(namaKelas);
+                    selectedKelolaNilaiClassName = namaKelas;
+                    break;
+                }
+            }
+        }
+
         updatingKelolaNilaiFilter = false;
     }
 
@@ -1507,7 +1632,11 @@ public class ModulePagePanel extends JPanel {
         if (busy) return;
 
         busy = true;
-        setStatus("Memuat daftar siswa dan data nilai...");
+        final boolean silent = backgroundRefresh;
+        final int restorePage = pageToRestore;
+        backgroundRefresh = false;
+        pageToRestore = -1;
+        setStatus(silent ? "Menyinkronkan data..." : "Memuat daftar siswa dan data nilai...");
 
         ApiWorker.execute(
             () -> {
@@ -1569,19 +1698,26 @@ public class ModulePagePanel extends JPanel {
                     nilaiRecords.add(element.getAsJsonObject());
                 }
 
+                // Rapor siswa yang sedang dibuka ikut disegarkan agar nilai terbaru langsung tampil.
+                if (studentDetailVisible && selectedManageStudentId != null) {
+                    showStudentGrades(selectedManageStudentId);
+                }
+
                 setStatus(
                     "Berhasil memuat " + siswaRecords.size()
                     + " siswa dan " + nilaiRecords.size() + " data nilai."
                 );
 
                 if (paginationEnabled) {
-                    currentPage = 1;
+                    currentPage = restorePage > 0 ? restorePage : 1;
                     refreshPagination();
                 }
             },
             error -> {
                 busy = false;
                 setStatus("Gagal memuat data: " + error.getMessage());
+
+                if (silent) return;
 
                 JOptionPane.showMessageDialog(
                     this,
@@ -2531,9 +2667,10 @@ public class ModulePagePanel extends JPanel {
         btnKembali.setFont(new Font("Segoe UI", Font.PLAIN, 11));
         btnKembali.setFocusPainted(false);
         btnKembali.setMargin(new Insets(5, 10, 5, 10));
-        btnKembali.addActionListener(e ->
-            contentCardLayout.show(contentCards, "DAFTAR_SISWA")
-        );
+        btnKembali.addActionListener(e -> {
+            studentDetailVisible = false;
+            contentCardLayout.show(contentCards, "DAFTAR_SISWA");
+        });
 
         JLabel titleLabel = new JLabel("RAPOR NILAI SISWA");
         titleLabel.setFont(new Font("Segoe UI", Font.BOLD, 15));
@@ -2681,6 +2818,7 @@ public class ModulePagePanel extends JPanel {
         detailPanel.add(centerPanel, BorderLayout.CENTER);
         detailPanel.add(actionPanel, BorderLayout.SOUTH);
         contentCards.add(detailPanel, "DETAIL_SISWA");
+        studentDetailVisible = true;
         contentCardLayout.show(contentCards, "DETAIL_SISWA");
         contentCards.revalidate();
         contentCards.repaint();

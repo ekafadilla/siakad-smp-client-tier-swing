@@ -88,11 +88,13 @@ public class KelolaSiswaPanel extends JPanel {
     private final Timer searchTimer = once(350, e -> { page = 1; loadStudents(); });
     private final Timer realtimeTimer = once(300, e -> loadStudents());
     private final RealtimeClient.ChangeListener realtimeListener = (resource, action) -> {
-        if ("kelas".equals(resource)) {
+        boolean resync = RealtimeClient.RESYNC.equals(resource);
+
+        if (resync || "kelas".equals(resource)) {
             loadReferenceClasses();
         }
 
-        if ("siswa".equals(resource) || "kelas".equals(resource)) {
+        if (resync || "siswa".equals(resource) || "kelas".equals(resource)) {
             realtimeTimer.restart();
         }
     };

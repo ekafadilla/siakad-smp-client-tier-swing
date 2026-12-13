@@ -37,8 +37,9 @@ public class DashboardPanel extends JPanel implements Scrollable {
 
     private final javax.swing.Timer realtimeTimer = createRealtimeTimer();
     private final RealtimeClient.ChangeListener realtimeListener = (resource, action) -> {
-        if ("siswa".equals(resource) || "guru".equals(resource)
-            || "kelas".equals(resource) || "mapel".equals(resource)) {
+        if (RealtimeClient.RESYNC.equals(resource) || "siswa".equals(resource)
+            || "guru".equals(resource) || "kelas".equals(resource)
+            || "mapel".equals(resource)) {
             realtimeTimer.restart();
         }
     };
