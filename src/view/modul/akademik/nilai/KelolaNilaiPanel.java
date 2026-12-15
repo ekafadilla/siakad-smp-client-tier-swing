@@ -68,8 +68,10 @@ public class KelolaNilaiPanel extends JPanel {
         setBackground(Color.WHITE);
         setBorder(new EmptyBorder(24, 24, 18, 24));
 
-        siswaModel = new DefaultTableModel(new String[]{"Nama Siswa", "Kelas"}, 0) {
-            @Override public boolean isCellEditable(int row, int column) { return false; }
+        siswaModel = new DefaultTableModel(new String[]{"Nama Siswa", "Kelas", "Aksi"}, 0) {
+            @Override public boolean isCellEditable(int row, int column) {
+                return column == 2;
+            }
         };
         siswaTable = new JTable(siswaModel);
         siswaSorter = new TableRowSorter<>(siswaModel);
@@ -161,25 +163,21 @@ public class KelolaNilaiPanel extends JPanel {
         toolbar.add(filters, BorderLayout.EAST);
 
         configureTable(siswaTable);
+        siswaTable.setRowHeight(43);
+        siswaTable.getColumnModel().getColumn(0).setPreferredWidth(400);
+        siswaTable.getColumnModel().getColumn(1).setPreferredWidth(220);
+        siswaTable.getColumnModel().getColumn(2).setPreferredWidth(145);
+        siswaTable.getColumnModel().getColumn(2).setMinWidth(135);
+        siswaTable.getColumnModel().getColumn(2).setMaxWidth(170);
+        siswaTable.getColumnModel().getColumn(2).setCellRenderer(new ActionButtonRenderer());
+        siswaTable.getColumnModel().getColumn(2).setCellEditor(new ActionButtonEditor());
+
         JScrollPane scroll = new JScrollPane(siswaTable);
         scroll.setBorder(BorderFactory.createLineBorder(BORDER));
         scroll.getViewport().setBackground(Color.WHITE);
 
-        JLabel hint = new JLabel("Pilih siswa, kemudian klik Lihat Detail Nilai untuk mengelola nilainya.");
-        hint.setFont(new Font("Segoe UI", Font.PLAIN, 11));
-        hint.setForeground(MUTED);
-
-        JButton detail = button("Lihat Detail Nilai", PRIMARY, Color.WHITE);
-        detail.addActionListener(e -> openSelectedStudent());
-
-        JPanel bottom = new JPanel(new BorderLayout());
-        bottom.setBackground(Color.WHITE);
-        bottom.add(hint, BorderLayout.WEST);
-        bottom.add(detail, BorderLayout.EAST);
-
         panel.add(toolbar, BorderLayout.NORTH);
         panel.add(scroll, BorderLayout.CENTER);
-        panel.add(bottom, BorderLayout.SOUTH);
         return panel;
     }
 
@@ -230,10 +228,12 @@ public class KelolaNilaiPanel extends JPanel {
 
         JPanel center = new JPanel(new BorderLayout(0, 10));
         center.setBackground(Color.WHITE);
-        center.add(summary, BorderLayout.NORTH);
-        center.add(tablePanel, BorderLayout.CENTER);
 
-        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        JPanel summaryActions = new JPanel(new BorderLayout(0, 10));
+        summaryActions.setBackground(Color.WHITE);
+        summaryActions.add(summary, BorderLayout.NORTH);
+
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         actions.setBackground(Color.WHITE);
 
         JButton add = button("Tambah Nilai", PRIMARY, Color.WHITE);
@@ -251,9 +251,12 @@ public class KelolaNilaiPanel extends JPanel {
         actions.add(delete);
         actions.add(reload);
 
+        summaryActions.add(actions, BorderLayout.SOUTH);
+        center.add(summaryActions, BorderLayout.NORTH);
+        center.add(tablePanel, BorderLayout.CENTER);
+
         panel.add(heading, BorderLayout.NORTH);
         panel.add(center, BorderLayout.CENTER);
-        panel.add(actions, BorderLayout.SOUTH);
         return panel;
     }
 
@@ -369,7 +372,7 @@ public class KelolaNilaiPanel extends JPanel {
 
             for (JsonObject siswa : siswaRecords) {
                 siswaModel.addRow(new Object[]{
-                    getString(siswa, "nama"), getString(siswa, "nama_kelas")
+                    getString(siswa, "nama"), getString(siswa, "nama_kelas"), "Lihat Detail"
                 });
             }
             updateClassFilter();
@@ -742,6 +745,77 @@ public class KelolaNilaiPanel extends JPanel {
     private String escapeHtml(String value) {
         return value.replace("&", "&amp;").replace("<", "&lt;")
             .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;");
+    }
+
+    private class ActionButtonRenderer extends JButton implements javax.swing.table.TableCellRenderer {
+        ActionButtonRenderer() {
+            setText("Lihat Detail");
+            setFont(new Font("Segoe UI", Font.BOLD, 11));
+            setForeground(Color.WHITE);
+            setBackground(PRIMARY);
+            setFocusPainted(false);
+            setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(PRIMARY),
+                new EmptyBorder(6, 10, 6, 10)
+            ));
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        }
+
+        @Override
+        public Component getTableCellRendererComponent(
+            JTable table, Object value, boolean selected, boolean focus,
+            int row, int column
+        ) {
+            setText("Lihat Detail");
+            return this;
+        }
+    }
+
+    private class ActionButtonEditor extends javax.swing.AbstractCellEditor
+        implements javax.swing.table.TableCellEditor {
+
+        private final JButton actionButton = new JButton("Lihat Detail");
+        private int viewRow = -1;
+
+        ActionButtonEditor() {
+            actionButton.setFont(new Font("Segoe UI", Font.BOLD, 11));
+            actionButton.setForeground(Color.WHITE);
+            actionButton.setBackground(PRIMARY);
+            actionButton.setFocusPainted(false);
+            actionButton.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(PRIMARY),
+                new EmptyBorder(6, 10, 6, 10)
+            ));
+            actionButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            actionButton.addActionListener(e -> {
+                int row = viewRow;
+                fireEditingStopped();
+                SwingUtilities.invokeLater(() -> openStudentAtViewRow(row));
+            });
+        }
+
+        @Override
+        public Component getTableCellEditorComponent(
+            JTable table, Object value, boolean selected,
+            int row, int column
+        ) {
+            viewRow = row;
+            return actionButton;
+        }
+
+        @Override
+        public Object getCellEditorValue() {
+            return "Lihat Detail";
+        }
+    }
+
+    private void openStudentAtViewRow(int viewRow) {
+        if (viewRow < 0 || viewRow >= siswaTable.getRowCount()) return;
+        int modelRow = siswaTable.convertRowIndexToModel(viewRow);
+        if (modelRow < 0 || modelRow >= siswaRecords.size()) return;
+        siswaTable.setRowSelectionInterval(viewRow, viewRow);
+        selectedSiswa = siswaRecords.get(modelRow);
+        showStudentDetail();
     }
 
     private static class SubjectOption {
