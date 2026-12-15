@@ -58,6 +58,7 @@ public class KelolaJadwalPanel extends JPanel {
     private final List<Choice> hariOptions = new ArrayList<>();
     private final List<Choice> kelasOptions = new ArrayList<>();
     private final List<Choice> ampuOptions = new ArrayList<>();
+    private final List<JsonObject> ampuRecords = new ArrayList<>();
 
     private int currentPage = 0;
     private boolean busy = false;
@@ -428,8 +429,10 @@ public class KelolaJadwalPanel extends JPanel {
             hariOptions.clear();
             kelasOptions.clear();
             ampuOptions.clear();
+            ampuRecords.clear();
 
             records.addAll(toObjects(data.jadwal));
+            ampuRecords.addAll(toObjects(data.ampu));
 
             for (JsonObject obj : toObjects(data.hari)) {
                 hariOptions.add(new Choice(
@@ -628,11 +631,23 @@ public class KelolaJadwalPanel extends JPanel {
             return;
         }
 
-        if (hariOptions.isEmpty() || kelasOptions.isEmpty() ||
-            ampuOptions.isEmpty()) {
+        if (hariOptions.isEmpty() || kelasOptions.isEmpty()) {
             JOptionPane.showMessageDialog(
                 this,
-                "Data Hari, Kelas, atau Pengampu belum tersedia."
+                "Data Hari atau Kelas belum tersedia.",
+                "Data Belum Tersedia",
+                JOptionPane.WARNING_MESSAGE
+            );
+            return;
+        }
+
+        if (ampuRecords.isEmpty()) {
+            JOptionPane.showMessageDialog(
+                this,
+                "Belum ada data Ampu Mata Pelajaran.\n"
+                    + "Atur penugasan guru di menu Ampu Mata Pelajaran terlebih dahulu.",
+                "Data Belum Tersedia",
+                JOptionPane.WARNING_MESSAGE
             );
             return;
         }
@@ -643,22 +658,50 @@ public class KelolaJadwalPanel extends JPanel {
 
         JComboBox<Choice> hari = new JComboBox<>();
         JComboBox<Choice> kelas = new JComboBox<>();
-        JComboBox<Choice> ampu = new JComboBox<>();
 
         hariOptions.forEach(hari::addItem);
         kelasOptions.forEach(kelas::addItem);
-        ampuOptions.forEach(ampu::addItem);
 
         selectChoice(hari, getLong(current, "id_hari"));
         selectChoice(kelas, getLong(current, "id_kelas"));
-        selectChoice(ampu, getLong(current, "id_ampu"));
 
-        JTextField mulai = new JTextField(
-            getString(current, "waktu_mulai"), 12
-        );
-        JTextField selesai = new JTextField(
-            getString(current, "waktu_selesai"), 12
-        );
+        // ---- Jam mulai & jam selesai: dropdown jam (06-18) dan menit (per 5 menit) ----
+        JComboBox<String> mulaiJam = createJamCombo();
+        JComboBox<String> mulaiMenit = createMenitCombo();
+        JComboBox<String> selesaiJam = createJamCombo();
+        JComboBox<String> selesaiMenit = createMenitCombo();
+
+        linkJamMenit(mulaiJam, mulaiMenit);
+        linkJamMenit(selesaiJam, selesaiMenit);
+
+        if (edit) {
+            setTime(mulaiJam, mulaiMenit, getString(current, "waktu_mulai"));
+            setTime(selesaiJam, selesaiMenit, getString(current, "waktu_selesai"));
+        } else {
+            selesaiJam.setSelectedIndex(1); // default 07:00 agar tidak sama dengan jam mulai
+        }
+
+        // ---- Guru & mata pelajaran: dropdown terpisah, saling menyesuaikan dengan data ampu_mapel ----
+        JComboBox<Choice> guru = new JComboBox<>();
+        JComboBox<Choice> mapel = new JComboBox<>();
+        final boolean[] syncing = {false};
+
+        syncAmpuCombos(guru, mapel, syncing);
+
+        guru.addActionListener(e -> syncAmpuCombos(guru, mapel, syncing));
+        mapel.addActionListener(e -> syncAmpuCombos(guru, mapel, syncing));
+
+        if (edit) {
+            long idAmpuSaatIni = getLong(current, "id_ampu");
+
+            for (JsonObject ampuRecord : ampuRecords) {
+                if (getLong(ampuRecord, "id_ampu") == idAmpuSaatIni) {
+                    selectChoice(guru, getLong(ampuRecord, "id_guru"));
+                    selectChoice(mapel, getLong(ampuRecord, "id_mapel"));
+                    break;
+                }
+            }
+        }
 
         JPanel form = new JPanel(new GridBagLayout());
         form.setBorder(new EmptyBorder(8, 8, 8, 8));
@@ -669,10 +712,11 @@ public class KelolaJadwalPanel extends JPanel {
         gbc.weightx = 1;
 
         addFormRow(form, gbc, 0, "Hari", hari);
-        addFormRow(form, gbc, 1, "Jam Mulai (HH:MM)", mulai);
-        addFormRow(form, gbc, 2, "Jam Selesai (HH:MM)", selesai);
+        addFormRow(form, gbc, 1, "Jam Mulai", createTimePanel(mulaiJam, mulaiMenit));
+        addFormRow(form, gbc, 2, "Jam Selesai", createTimePanel(selesaiJam, selesaiMenit));
         addFormRow(form, gbc, 3, "Kelas", kelas);
-        addFormRow(form, gbc, 4, "Guru - Mata Pelajaran", ampu);
+        addFormRow(form, gbc, 4, "Guru", guru);
+        addFormRow(form, gbc, 5, "Mata Pelajaran", mapel);
 
         int result = JOptionPane.showConfirmDialog(
             this,
@@ -688,10 +732,10 @@ public class KelolaJadwalPanel extends JPanel {
 
         Choice selectedHari = (Choice) hari.getSelectedItem();
         Choice selectedKelas = (Choice) kelas.getSelectedItem();
-        Choice selectedAmpu = (Choice) ampu.getSelectedItem();
+        Choice selectedGuru = (Choice) guru.getSelectedItem();
+        Choice selectedMapel = (Choice) mapel.getSelectedItem();
 
-        if (selectedHari == null || selectedKelas == null ||
-            selectedAmpu == null) {
+        if (selectedHari == null || selectedKelas == null) {
             JOptionPane.showMessageDialog(
                 this,
                 "Lengkapi semua pilihan jadwal."
@@ -699,8 +743,38 @@ public class KelolaJadwalPanel extends JPanel {
             return;
         }
 
-        String waktuMulai = mulai.getText().trim();
-        String waktuSelesai = selesai.getText().trim();
+        if (selectedGuru == null || selectedGuru.id < 0) {
+            JOptionPane.showMessageDialog(this, "Pilih guru terlebih dahulu.");
+            return;
+        }
+
+        if (selectedMapel == null || selectedMapel.id < 0) {
+            JOptionPane.showMessageDialog(this, "Pilih mata pelajaran terlebih dahulu.");
+            return;
+        }
+
+        long idAmpu = -1;
+
+        for (JsonObject ampuRecord : ampuRecords) {
+            if (getLong(ampuRecord, "id_guru") == selectedGuru.id
+                    && getLong(ampuRecord, "id_mapel") == selectedMapel.id) {
+                idAmpu = getLong(ampuRecord, "id_ampu");
+                break;
+            }
+        }
+
+        if (idAmpu < 0) {
+            JOptionPane.showMessageDialog(
+                this,
+                "Guru tersebut belum mengampu mata pelajaran yang dipilih.",
+                "Data Tidak Valid",
+                JOptionPane.WARNING_MESSAGE
+            );
+            return;
+        }
+
+        String waktuMulai = mulaiJam.getSelectedItem() + ":" + mulaiMenit.getSelectedItem();
+        String waktuSelesai = selesaiJam.getSelectedItem() + ":" + selesaiMenit.getSelectedItem();
 
         try {
             LocalTime start = LocalTime.parse(waktuMulai);
@@ -716,7 +790,7 @@ public class KelolaJadwalPanel extends JPanel {
         } catch (DateTimeParseException ex) {
             JOptionPane.showMessageDialog(
                 this,
-                "Format jam tidak valid. Gunakan HH:MM, contoh 07:00."
+                "Format jam tidak valid."
             );
             return;
         }
@@ -724,7 +798,7 @@ public class KelolaJadwalPanel extends JPanel {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("id_hari", selectedHari.id);
         payload.put("id_kelas", selectedKelas.id);
-        payload.put("id_ampu", selectedAmpu.id);
+        payload.put("id_ampu", idAmpu);
         payload.put("waktu_mulai", waktuMulai);
         payload.put("waktu_selesai", waktuSelesai);
 
@@ -756,6 +830,166 @@ public class KelolaJadwalPanel extends JPanel {
                 );
             }
         );
+    }
+
+    // ---------------------------------------------------------------
+    // Helper dropdown jam / menit (hardcode, tidak dari database)
+    // ---------------------------------------------------------------
+
+    private static final int JAM_AWAL = 6;
+    private static final int JAM_AKHIR = 18;
+    private static final int INTERVAL_MENIT = 5;
+
+    private JComboBox<String> createJamCombo() {
+        JComboBox<String> combo = new JComboBox<>();
+
+        for (int h = JAM_AWAL; h <= JAM_AKHIR; h++) {
+            combo.addItem(String.format("%02d", h));
+        }
+
+        return combo;
+    }
+
+    private JComboBox<String> createMenitCombo() {
+        JComboBox<String> combo = new JComboBox<>();
+
+        for (int m = 0; m < 60; m += INTERVAL_MENIT) {
+            combo.addItem(String.format("%02d", m));
+        }
+
+        return combo;
+    }
+
+    /** Pada jam terakhir (18) hanya menit 00 yang tersedia agar tidak melewati jam 18:00. */
+    private void linkJamMenit(JComboBox<String> jam, JComboBox<String> menit) {
+        jam.addActionListener(e -> {
+            Object previous = menit.getSelectedItem();
+            boolean jamAkhir = String.format("%02d", JAM_AKHIR).equals(jam.getSelectedItem());
+
+            menit.removeAllItems();
+
+            for (int m = 0; m < 60; m += INTERVAL_MENIT) {
+                if (jamAkhir && m > 0) break;
+                menit.addItem(String.format("%02d", m));
+            }
+
+            if (previous != null) {
+                menit.setSelectedItem(previous);
+            }
+        });
+    }
+
+    private void setTime(JComboBox<String> jam, JComboBox<String> menit, String value) {
+        if (value == null || value.length() < 5 || value.charAt(2) != ':') return;
+
+        String h = value.substring(0, 2);
+        String m = value.substring(3, 5);
+
+        if (!comboContains(jam, h)) jam.addItem(h);
+        jam.setSelectedItem(h);
+
+        if (!comboContains(menit, m)) menit.addItem(m);
+        menit.setSelectedItem(m);
+    }
+
+    private static boolean comboContains(JComboBox<String> combo, String value) {
+        for (int i = 0; i < combo.getItemCount(); i++) {
+            if (combo.getItemAt(i).equals(value)) return true;
+        }
+
+        return false;
+    }
+
+    private JPanel createTimePanel(JComboBox<String> jam, JComboBox<String> menit) {
+        JPanel panel = new JPanel(new GridBagLayout());
+        GridBagConstraints c = new GridBagConstraints();
+        c.fill = GridBagConstraints.HORIZONTAL;
+        c.weightx = 1;
+        c.gridx = 0;
+        panel.add(jam, c);
+
+        c.weightx = 0;
+        c.gridx = 1;
+        c.insets = new Insets(0, 6, 0, 6);
+        panel.add(new JLabel(":"), c);
+
+        c.weightx = 1;
+        c.gridx = 2;
+        c.insets = new Insets(0, 0, 0, 0);
+        panel.add(menit, c);
+
+        return panel;
+    }
+
+    // ---------------------------------------------------------------
+    // Helper dropdown Guru <-> Mata Pelajaran (berdasarkan tabel ampu_mapel)
+    // Pilih guru  -> daftar mapel hanya yang diampu guru tersebut.
+    // Pilih mapel -> daftar guru hanya yang mengampu mapel tersebut.
+    // Pilih "-- Pilih ... --" untuk mengosongkan filter.
+    // ---------------------------------------------------------------
+
+    private void syncAmpuCombos(
+        JComboBox<Choice> guru,
+        JComboBox<Choice> mapel,
+        boolean[] syncing
+    ) {
+        if (syncing[0]) return;
+
+        syncing[0] = true;
+
+        try {
+            Choice g = (Choice) guru.getSelectedItem();
+            Choice m = (Choice) mapel.getSelectedItem();
+            long guruId = g == null ? -1 : g.id;
+            long mapelId = m == null ? -1 : m.id;
+
+            Map<Long, String> guruItems = new LinkedHashMap<>();
+            Map<Long, String> mapelItems = new LinkedHashMap<>();
+
+            for (JsonObject record : ampuRecords) {
+                long rg = getLong(record, "id_guru");
+                long rm = getLong(record, "id_mapel");
+
+                if (mapelId < 0 || rm == mapelId) {
+                    guruItems.putIfAbsent(rg, getString(record, "nama_guru"));
+                }
+
+                if (guruId < 0 || rg == guruId) {
+                    mapelItems.putIfAbsent(rm, getString(record, "nama_mapel"));
+                }
+            }
+
+            fillChoiceCombo(guru, "-- Pilih Guru --", guruItems, guruId);
+            fillChoiceCombo(mapel, "-- Pilih Mata Pelajaran --", mapelItems, mapelId);
+        } finally {
+            syncing[0] = false;
+        }
+    }
+
+    private void fillChoiceCombo(
+        JComboBox<Choice> combo,
+        String placeholder,
+        Map<Long, String> items,
+        long selectedId
+    ) {
+        List<Choice> list = new ArrayList<>();
+        items.forEach((id, label) -> list.add(new Choice(id, label)));
+        list.sort((a, b) -> String.CASE_INSENSITIVE_ORDER.compare(a.label, b.label));
+
+        combo.removeAllItems();
+        combo.addItem(new Choice(-1, placeholder));
+
+        Choice toSelect = null;
+
+        for (Choice choice : list) {
+            combo.addItem(choice);
+
+            if (choice.id == selectedId) {
+                toSelect = choice;
+            }
+        }
+
+        combo.setSelectedItem(toSelect == null ? combo.getItemAt(0) : toSelect);
     }
 
     private void addFormRow(
