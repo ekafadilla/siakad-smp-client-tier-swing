@@ -2067,6 +2067,77 @@ public class ModulePagePanel extends JPanel {
     private void showForm(boolean edit) {
         if (endpoint == null || editKeys.length == 0) return;
 
+        if (isAmpuMapelForm()) {
+            if (edit && table.getSelectedRow() < 0) {
+                JOptionPane.showMessageDialog(this,
+                    "Pilih data yang ingin diubah terlebih dahulu.");
+                return;
+            }
+
+            busy = true;
+            setStatus("Memuat daftar guru dan mata pelajaran...");
+
+            ApiWorker.execute(
+                () -> {
+                    JsonElement guru = SiejaApi.getInstance()
+                        .client.get("/api/guru");
+                    JsonElement mapel = SiejaApi.getInstance()
+                        .client.get("/api/mapel");
+
+                    if (guru == null || !guru.isJsonArray()
+                            || mapel == null || !mapel.isJsonArray()) {
+                        throw new IllegalStateException(
+                            "Format daftar guru atau mata pelajaran tidak valid."
+                        );
+                    }
+
+                    return new JsonArray[]{
+                        guru.getAsJsonArray(),
+                        mapel.getAsJsonArray()
+                    };
+                },
+                data -> {
+                    busy = false;
+                    setStatus("Berhasil memuat " + records.size()
+                        + " data dari Application Tier.");
+
+                    boolean guruKosong = !hasLookupItems(data[0], "id_guru");
+                    boolean mapelKosong = !hasLookupItems(data[1], "id_mapel");
+
+                    if (guruKosong || mapelKosong) {
+                        String pesan;
+
+                        if (guruKosong && mapelKosong) {
+                            pesan = "Data guru dan data mata pelajaran belum tersedia.\n"
+                                + "Tambahkan data di menu Kelola Data Guru dan "
+                                + "Kelola Mapel terlebih dahulu.";
+                        } else if (guruKosong) {
+                            pesan = "Data guru belum tersedia.\n"
+                                + "Tambahkan data di menu Kelola Data Guru terlebih dahulu.";
+                        } else {
+                            pesan = "Data mata pelajaran belum tersedia.\n"
+                                + "Tambahkan data di menu Kelola Mapel terlebih dahulu.";
+                        }
+
+                        JOptionPane.showMessageDialog(this, pesan,
+                            "Data Belum Tersedia", JOptionPane.WARNING_MESSAGE);
+                        return;
+                    }
+
+                    showFormWithGuru(edit, data[0], null, data[1]);
+                },
+                error -> {
+                    busy = false;
+                    setStatus("Gagal memuat pilihan guru dan mata pelajaran.");
+                    JOptionPane.showMessageDialog(this,
+                        error.getMessage(),
+                        "Gagal memuat data",
+                        JOptionPane.ERROR_MESSAGE);
+                }
+            );
+            return;
+        }
+
         if (isNilaiForm()) {
             busy = true;
             setStatus("Memuat daftar siswa dan mata pelajaran...");
@@ -2193,6 +2264,48 @@ public class ModulePagePanel extends JPanel {
                     for (int j = 0; j < combo.getItemCount(); j++) {
                         GuruOption option = combo.getItemAt(j);
                         if (option.id != null && option.id == waliId) {
+                            combo.setSelectedIndex(j);
+                            break;
+                        }
+                    }
+                }
+
+                inputs[i] = combo;
+            } else if (isAmpuMapelForm()
+                    && ("id_guru".equals(key) || "id_mapel".equals(key))) {
+                boolean pilihanGuru = "id_guru".equals(key);
+                JsonArray options = pilihanGuru ? guruData : mapelData;
+
+                JComboBox<LookupOption> combo = new JComboBox<>();
+                combo.setPreferredSize(new Dimension(260, 28));
+
+                if (options != null) {
+                    for (JsonElement item : options) {
+                        if (!item.isJsonObject()) continue;
+
+                        JsonObject obj = item.getAsJsonObject();
+
+                        if (!obj.has(key) || !obj.has("nama")
+                                || obj.get(key).isJsonNull()
+                                || obj.get("nama").isJsonNull()) {
+                            continue;
+                        }
+
+                        combo.addItem(new LookupOption(
+                            obj.get(key).getAsLong(),
+                            obj.get("nama").getAsString()
+                        ));
+                    }
+                }
+
+                if (edit && current.has(key)
+                        && !current.get(key).isJsonNull()) {
+                    long currentId = current.get(key).getAsLong();
+
+                    for (int j = 0; j < combo.getItemCount(); j++) {
+                        LookupOption option = combo.getItemAt(j);
+
+                        if (option.id != null && option.id == currentId) {
                             combo.setSelectedIndex(j);
                             break;
                         }
@@ -2388,6 +2501,27 @@ public class ModulePagePanel extends JPanel {
                 continue;
             }
 
+            if (isAmpuMapelForm()
+                    && ("id_guru".equals(key) || "id_mapel".equals(key))) {
+                @SuppressWarnings("unchecked")
+                JComboBox<LookupOption> combo =
+                    (JComboBox<LookupOption>) inputs[i];
+
+                LookupOption option =
+                    (LookupOption) combo.getSelectedItem();
+
+                if (option == null || option.id == null) {
+                    JOptionPane.showMessageDialog(this,
+                        "id_guru".equals(key)
+                            ? "Pilih guru terlebih dahulu."
+                            : "Pilih mata pelajaran terlebih dahulu.");
+                    return;
+                }
+
+                payload.put(key, option.id);
+                continue;
+            }
+
             if (isNilaiForm() && "id_siswa".equals(key)) {
                 Long siswaId = selectedManageStudentId;
 
@@ -2465,6 +2599,33 @@ public class ModulePagePanel extends JPanel {
         long id = edit && current.has(idField)
             ? current.get(idField).getAsLong()
             : -1;
+
+        if (isAmpuMapelForm()) {
+            long guruId = ((Number) payload.get("id_guru")).longValue();
+            long mapelId = ((Number) payload.get("id_mapel")).longValue();
+
+            for (JsonObject record : records) {
+                if (!record.has("id_guru") || !record.has("id_mapel")
+                        || record.get("id_guru").isJsonNull()
+                        || record.get("id_mapel").isJsonNull()) {
+                    continue;
+                }
+
+                boolean sameRecord = edit && record.has(idField)
+                    && !record.get(idField).isJsonNull()
+                    && record.get(idField).getAsLong() == id;
+
+                if (!sameRecord
+                        && record.get("id_guru").getAsLong() == guruId
+                        && record.get("id_mapel").getAsLong() == mapelId) {
+                    JOptionPane.showMessageDialog(this,
+                        "Guru tersebut sudah mengampu mata pelajaran yang dipilih.",
+                        "Data Sudah Ada",
+                        JOptionPane.WARNING_MESSAGE);
+                    return;
+                }
+            }
+        }
 
         busy = true;
         setStatus("Menyimpan data...");
@@ -3342,7 +3503,25 @@ public class ModulePagePanel extends JPanel {
             error -> { busy=false; JOptionPane.showMessageDialog(this, error.getMessage(), "Gagal menghapus", JOptionPane.ERROR_MESSAGE); });
     }
 
+    private static boolean hasLookupItems(JsonArray array, String idKey) {
+        if (array == null) return false;
+
+        for (JsonElement item : array) {
+            if (!item.isJsonObject()) continue;
+
+            JsonObject obj = item.getAsJsonObject();
+
+            if (obj.has(idKey) && !obj.get(idKey).isJsonNull()
+                    && obj.has("nama") && !obj.get("nama").isJsonNull()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private String labelFor(String key) {
+        if (isAmpuMapelForm() && "id_guru".equals(key)) return "Nama Guru";
         if ("id_siswa".equals(key)) return "Nama Siswa";
         if ("id_mapel".equals(key)) return "Mata Pelajaran";
 
