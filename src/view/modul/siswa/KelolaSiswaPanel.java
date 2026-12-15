@@ -68,6 +68,7 @@ public class KelolaSiswaPanel extends JPanel {
 
     private final JButton editButton;
     private final JButton deleteButton;
+    private final JButton reloadButton;
     private final JLabel countLabel;
     private final List<Long> rowIds = new ArrayList<>();
     private final List<ClassOption> classOptions = new ArrayList<>();
@@ -136,6 +137,8 @@ public class KelolaSiswaPanel extends JPanel {
 
         editButton = createButton("Ubah", false);
         deleteButton = createButton("Hapus", false);
+        reloadButton = createButton("Muat Ulang", false);
+        reloadButton.addActionListener(e -> { loadReferenceClasses(); loadStudents(); });
         countLabel = new JLabel();
 
         configureTable();
@@ -367,6 +370,7 @@ public class KelolaSiswaPanel extends JPanel {
         actions.add(addButton);
         actions.add(editButton);
         actions.add(deleteButton);
+        actions.add(reloadButton);
 
         HintTextField search = new HintTextField(
             "Cari NIS, nama, atau kelas..."
@@ -439,6 +443,7 @@ public class KelolaSiswaPanel extends JPanel {
                     addButton.setPreferredSize(new Dimension(76, 34));
                     editButton.setPreferredSize(new Dimension(68, 34));
                     deleteButton.setPreferredSize(new Dimension(68, 34));
+                    reloadButton.setPreferredSize(new Dimension(92, 34));
 
                     classFilter.setPreferredSize(new Dimension(125, 34));
                     search.setPreferredSize(new Dimension(160, 34));
@@ -455,6 +460,7 @@ public class KelolaSiswaPanel extends JPanel {
                     addButton.setPreferredSize(new Dimension(88, 35));
                     editButton.setPreferredSize(new Dimension(76, 35));
                     deleteButton.setPreferredSize(new Dimension(76, 35));
+                    reloadButton.setPreferredSize(new Dimension(105, 35));
 
                     classFilter.setPreferredSize(new Dimension(145, 36));
                     search.setPreferredSize(new Dimension(200, 35));
@@ -471,6 +477,7 @@ public class KelolaSiswaPanel extends JPanel {
                     addButton.setPreferredSize(new Dimension(105, 39));
                     editButton.setPreferredSize(new Dimension(88, 39));
                     deleteButton.setPreferredSize(new Dimension(88, 39));
+                    reloadButton.setPreferredSize(new Dimension(112, 39));
 
                     classFilter.setPreferredSize(new Dimension(165, 39));
                     search.setPreferredSize(new Dimension(275, 39));
@@ -543,6 +550,10 @@ public class KelolaSiswaPanel extends JPanel {
             button.setBorder(new LineBorder(
                 new Color(35, 91, 174), 1, true
             ));
+        } else if (text.equals("Muat Ulang")) {
+            button.setBackground(new Color(235, 243, 250));
+            button.setForeground(new Color(48, 91, 130));
+            button.setBorder(new LineBorder(new Color(195, 213, 229), 1, true));
         } else if (text.equals("Ubah")) {
             button.setBackground(new Color(232, 241, 255));
             button.setForeground(new Color(35, 91, 174));
@@ -564,6 +575,8 @@ public class KelolaSiswaPanel extends JPanel {
 
                 if (primary) {
                     button.setBackground(new Color(25, 72, 145));
+                } else if (text.equals("Muat Ulang")) {
+                    button.setBackground(new Color(220, 234, 246));
                 } else if (text.equals("Ubah")) {
                     button.setBackground(new Color(215, 230, 252));
                 } else {
@@ -575,6 +588,8 @@ public class KelolaSiswaPanel extends JPanel {
             public void mouseExited(java.awt.event.MouseEvent e) {
                 if (primary) {
                     button.setBackground(new Color(35, 91, 174));
+                } else if (text.equals("Muat Ulang")) {
+                    button.setBackground(new Color(235, 243, 250));
                 } else if (text.equals("Ubah")) {
                     button.setBackground(new Color(232, 241, 255));
                 } else {
@@ -865,6 +880,7 @@ public class KelolaSiswaPanel extends JPanel {
         editButton.setEnabled(!busy && table.getSelectedRow() >= 0);
         deleteButton.setEnabled(!busy && table.getSelectedRow() >= 0);
         table.setEnabled(!busy);
+        reloadButton.setEnabled(!busy);
         pager.setBusy(busy);
     }
 
