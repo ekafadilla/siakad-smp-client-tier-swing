@@ -17,11 +17,13 @@ import javax.swing.table.TableRowSorter;
 import java.awt.*;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
+import view.component.PagerBar;
 
 public class KelolaNilaiPanel extends JPanel {
 
@@ -38,7 +40,6 @@ public class KelolaNilaiPanel extends JPanel {
 
     private final DefaultTableModel siswaModel;
     private final JTable siswaTable;
-    private final TableRowSorter<DefaultTableModel> siswaSorter;
 
     private final DefaultTableModel nilaiModel;
     private final JTable nilaiTable;
@@ -48,6 +49,20 @@ public class KelolaNilaiPanel extends JPanel {
     private final List<JsonObject> jadwalRecords = new ArrayList<>();
     private final List<JsonObject> ampuRecords = new ArrayList<>();
     private final List<JsonObject> detailSubjects = new ArrayList<>();
+
+    private static final int PAGE_SIZE = 50;
+    private final PagerBar pager = new PagerBar();
+    private final JLabel countLabel = new JLabel();
+    private final Map<String, Long> classIds = new LinkedHashMap<>();
+    private int page = 1;
+    private int totalPages = 1;
+    private int totalData = 0;
+    private String searchText = "";
+    private boolean reloadPending = false;
+    private final Timer searchTimer = new Timer(350, e -> {
+        page = 1;
+        loadData();
+    });
 
     private JComboBox<String> kelasFilter;
     private JTextField searchField;
@@ -74,8 +89,7 @@ public class KelolaNilaiPanel extends JPanel {
             }
         };
         siswaTable = new JTable(siswaModel);
-        siswaSorter = new TableRowSorter<>(siswaModel);
-        siswaTable.setRowSorter(siswaSorter);
+        searchTimer.setRepeats(false);
 
         nilaiModel = new DefaultTableModel(
             new String[]{"Mata Pelajaran", "Tugas", "UTS", "UAS", "Nilai Akhir"}, 0
@@ -95,6 +109,11 @@ public class KelolaNilaiPanel extends JPanel {
         statusLabel.setForeground(MUTED);
         statusLabel.setBorder(new EmptyBorder(10, 1, 0, 0));
         add(statusLabel, BorderLayout.SOUTH);
+
+        pager.setOnPageChange(nextPage -> {
+            page = nextPage;
+            loadData();
+        });
 
         loadData();
     }
@@ -146,15 +165,22 @@ public class KelolaNilaiPanel extends JPanel {
         kelasFilter.addItem("Semua Kelas");
         kelasFilter.setPreferredSize(new Dimension(145, 35));
         kelasFilter.addActionListener(e -> {
-            if (!updatingFilter) applyStudentFilter();
+            if (!updatingFilter) {
+                page = 1;
+                loadData();
+            }
         });
 
         searchField = new JTextField(15);
         searchField.setPreferredSize(new Dimension(200, 35));
         searchField.getDocument().addDocumentListener(new DocumentListener() {
-            @Override public void insertUpdate(DocumentEvent e) { applyStudentFilter(); }
-            @Override public void removeUpdate(DocumentEvent e) { applyStudentFilter(); }
-            @Override public void changedUpdate(DocumentEvent e) { applyStudentFilter(); }
+            private void changed() {
+                searchText = searchField.getText().trim();
+                searchTimer.restart();
+            }
+            @Override public void insertUpdate(DocumentEvent e) { changed(); }
+            @Override public void removeUpdate(DocumentEvent e) { changed(); }
+            @Override public void changedUpdate(DocumentEvent e) { changed(); }
         });
 
         filters.add(kelasFilter);
@@ -164,6 +190,7 @@ public class KelolaNilaiPanel extends JPanel {
 
         configureTable(siswaTable);
         siswaTable.setRowHeight(43);
+        siswaTable.setAutoCreateRowSorter(false);
         siswaTable.getColumnModel().getColumn(0).setPreferredWidth(400);
         siswaTable.getColumnModel().getColumn(1).setPreferredWidth(220);
         siswaTable.getColumnModel().getColumn(2).setPreferredWidth(145);
@@ -176,8 +203,16 @@ public class KelolaNilaiPanel extends JPanel {
         scroll.setBorder(BorderFactory.createLineBorder(BORDER));
         scroll.getViewport().setBackground(Color.WHITE);
 
+        JPanel footer = new JPanel(new BorderLayout(0, 6));
+        footer.setBackground(Color.WHITE);
+        countLabel.setFont(new Font("Segoe UI", Font.PLAIN, 11));
+        countLabel.setForeground(MUTED);
+        footer.add(pager, BorderLayout.NORTH);
+        footer.add(countLabel, BorderLayout.SOUTH);
+
         panel.add(toolbar, BorderLayout.NORTH);
         panel.add(scroll, BorderLayout.CENTER);
+        panel.add(footer, BorderLayout.SOUTH);
         return panel;
     }
 
@@ -338,34 +373,71 @@ public class KelolaNilaiPanel extends JPanel {
     }
 
     private void loadData() {
-        if (busy) return;
+        if (busy) {
+            reloadPending = true;
+            return;
+        }
+
         busy = true;
-        statusLabel.setText("Memuat data siswa, nilai, jadwal, dan ampu mata pelajaran...");
+        reloadPending = false;
+        pager.setBusy(true);
+        siswaTable.setEnabled(false);
+        statusLabel.setText("Memuat halaman siswa, nilai, jadwal, dan mata pelajaran...");
+
+        final int requestedPage = page;
+        final String keyword = searchText;
+        final String selectedClass = (String) kelasFilter.getSelectedItem();
 
         ApiWorker.execute(() -> {
-            JsonElement siswa = SiejaApi.getInstance().siswa.getAll();
+            Map<String, Object> filters = new HashMap<>();
+            Long classId = selectedClass == null || selectedClass.equals("Semua Kelas")
+                ? null : classIds.get(selectedClass);
+            if (classId != null) filters.put("id_kelas", classId);
+
+            JsonElement siswaPage = SiejaApi.getInstance().siswa.getPage(
+                requestedPage, PAGE_SIZE, keyword, filters
+            );
             JsonElement nilai = SiejaApi.getInstance().nilaiSiswa.getAll();
             JsonElement jadwal = SiejaApi.getInstance().jadwal.getAll();
             JsonElement ampu = SiejaApi.getInstance().ampuMapel.getAll();
+            JsonElement kelas = SiejaApi.getInstance().kelas.getAll();
 
-            requireArray(siswa, "siswa");
+            if (siswaPage == null || !siswaPage.isJsonObject()) {
+                throw new IllegalStateException("Respons halaman siswa tidak valid.");
+            }
             requireArray(nilai, "nilai siswa");
             requireArray(jadwal, "jadwal");
             requireArray(ampu, "ampu mata pelajaran");
+            requireArray(kelas, "kelas");
 
             return new DataBundle(
-                siswa.getAsJsonArray(), nilai.getAsJsonArray(),
-                jadwal.getAsJsonArray(), ampu.getAsJsonArray()
+                siswaPage.getAsJsonObject(), nilai.getAsJsonArray(),
+                jadwal.getAsJsonArray(), ampu.getAsJsonArray(), kelas.getAsJsonArray()
             );
         }, data -> {
-            busy = false;
             siswaRecords.clear();
             nilaiRecords.clear();
             jadwalRecords.clear();
             ampuRecords.clear();
             siswaModel.setRowCount(0);
 
-            addObjects(siswaRecords, data.siswa);
+            JsonObject pageResult = data.siswaPage;
+            totalData = pageResult.has("total") && !pageResult.get("total").isJsonNull()
+                ? pageResult.get("total").getAsInt() : 0;
+            totalPages = Math.max(1,
+                pageResult.has("total_pages") && !pageResult.get("total_pages").isJsonNull()
+                    ? pageResult.get("total_pages").getAsInt() : 1
+            );
+
+            if (requestedPage > totalPages) {
+                page = totalPages;
+                reloadPending = true;
+                return;
+            }
+
+            JsonArray items = pageResult.has("items") && pageResult.get("items").isJsonArray()
+                ? pageResult.getAsJsonArray("items") : new JsonArray();
+            addObjects(siswaRecords, items);
             addObjects(nilaiRecords, data.nilai);
             addObjects(jadwalRecords, data.jadwal);
             addObjects(ampuRecords, data.ampu);
@@ -375,16 +447,42 @@ public class KelolaNilaiPanel extends JPanel {
                     getString(siswa, "nama"), getString(siswa, "nama_kelas"), "Lihat Detail"
                 });
             }
-            updateClassFilter();
+
+            updateClassFilter(data.kelas);
+            updatePagerCount();
             statusLabel.setText("Berhasil memuat " + siswaRecords.size()
-                + " siswa, " + jadwalRecords.size() + " jadwal, dan "
-                + nilaiRecords.size() + " data nilai.");
+                + " siswa pada halaman " + page + ".");
         }, error -> {
-            busy = false;
             statusLabel.setText("Gagal memuat data: " + error.getMessage());
             JOptionPane.showMessageDialog(this, error.getMessage(),
                 "Kesalahan API", JOptionPane.ERROR_MESSAGE);
+        }, () -> {
+            busy = false;
+            pager.setBusy(false);
+            siswaTable.setEnabled(true);
+            if (reloadPending) {
+                reloadPending = false;
+                loadData();
+            }
         });
+    }
+
+    private void updatePagerCount() {
+        pager.update(page, totalPages);
+        int start = totalData == 0 ? 0 : ((page - 1) * PAGE_SIZE) + 1;
+        int end = Math.min(start + siswaRecords.size() - 1, totalData);
+        String range = totalData == 0 ? "0" : formatNumber(start) + "-" + formatNumber(end);
+        String suffix = searchText.isEmpty() ? "" : " (hasil pencarian)";
+        String selectedClass = (String) kelasFilter.getSelectedItem();
+        if (selectedClass != null && !selectedClass.equals("Semua Kelas")) {
+            suffix += " (filter kelas aktif)";
+        }
+        countLabel.setText("Menampilkan " + range + " dari "
+            + formatNumber(totalData) + " data siswa" + suffix);
+    }
+
+    private String formatNumber(int value) {
+        return String.format("%,d", value).replace(',', '.');
     }
 
     private void reloadDetail() {
@@ -430,34 +528,27 @@ public class KelolaNilaiPanel extends JPanel {
         }
     }
 
-    private void updateClassFilter() {
-        updatingFilter = true;
+    private void updateClassFilter(JsonArray classes) {
         String previous = (String) kelasFilter.getSelectedItem();
-        TreeSet<String> classes = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-        for (JsonObject siswa : siswaRecords) {
-            String name = getString(siswa, "nama_kelas");
-            if (!name.isBlank()) classes.add(name);
-        }
+        updatingFilter = true;
+        classIds.clear();
         kelasFilter.removeAllItems();
         kelasFilter.addItem("Semua Kelas");
-        for (String name : classes) kelasFilter.addItem(name);
-        if (previous != null) kelasFilter.setSelectedItem(previous);
-        updatingFilter = false;
-        applyStudentFilter();
-    }
 
-    private void applyStudentFilter() {
-        if (siswaSorter == null || searchField == null) return;
-        List<RowFilter<Object, Object>> filters = new ArrayList<>();
-        String search = searchField.getText().trim();
-        String kelas = (String) kelasFilter.getSelectedItem();
-        if (kelas != null && !kelas.equals("Semua Kelas")) {
-            filters.add(RowFilter.regexFilter("(?i)^" + Pattern.quote(kelas) + "$", 1));
+        for (JsonElement item : classes) {
+            if (!item.isJsonObject()) continue;
+            JsonObject kelas = item.getAsJsonObject();
+            Long id = getLong(kelas, "id_kelas");
+            String name = getString(kelas, "nama");
+            if (id != null && !name.isBlank()) {
+                classIds.put(name, id);
+                kelasFilter.addItem(name);
+            }
         }
-        if (!search.isEmpty()) {
-            filters.add(RowFilter.regexFilter("(?i)" + Pattern.quote(search), 0));
-        }
-        siswaSorter.setRowFilter(filters.isEmpty() ? null : RowFilter.andFilter(filters));
+
+        if (previous != null) kelasFilter.setSelectedItem(previous);
+        if (kelasFilter.getSelectedIndex() < 0) kelasFilter.setSelectedIndex(0);
+        updatingFilter = false;
     }
 
     private void openSelectedStudent() {
@@ -826,15 +917,18 @@ public class KelolaNilaiPanel extends JPanel {
     }
 
     private static class DataBundle {
-        final JsonArray siswa;
+        final JsonObject siswaPage;
         final JsonArray nilai;
         final JsonArray jadwal;
         final JsonArray ampu;
-        DataBundle(JsonArray siswa, JsonArray nilai, JsonArray jadwal, JsonArray ampu) {
-            this.siswa = siswa;
+        final JsonArray kelas;
+        DataBundle(JsonObject siswaPage, JsonArray nilai, JsonArray jadwal,
+                   JsonArray ampu, JsonArray kelas) {
+            this.siswaPage = siswaPage;
             this.nilai = nilai;
             this.jadwal = jadwal;
             this.ampu = ampu;
+            this.kelas = kelas;
         }
     }
 }
