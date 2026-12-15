@@ -5,6 +5,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import controller.NilaiSiswaController;
+import api.RealtimeClient;
 import worker.ApiWorker;
 
 import javax.swing.*;
@@ -59,6 +60,10 @@ public class KelolaNilaiPanel extends JPanel {
     private int totalData = 0;
     private String searchText = "";
     private boolean reloadPending = false;
+    private boolean realtimeRefreshPending = false;
+    private final Timer realtimeTimer = new Timer(300, e -> refreshFromRealtime());
+    private final RealtimeClient.ChangeListener realtimeListener = this::onRealtimeChange;
+    private boolean realtimeRegistered;
     private final Timer searchTimer = new Timer(350, e -> {
         page = 1;
         loadData();
@@ -115,7 +120,54 @@ public class KelolaNilaiPanel extends JPanel {
             loadData();
         });
 
+        realtimeTimer.setRepeats(false);
         loadData();
+    }
+
+    private void onRealtimeChange(String resource, String action) {
+        if (!isRelevantRealtimeResource(resource)) return;
+        // RealtimeClient memanggil listener di Swing EDT.
+        realtimeTimer.restart();
+    }
+
+    private boolean isRelevantRealtimeResource(String resource) {
+        if (resource == null || resource.isBlank()) return false;
+        String key = resource.toLowerCase(java.util.Locale.ROOT)
+            .replace("-", "").replace("_", "").replace(".", "").replace(" ", "");
+        if ("*".equals(resource)) return true;
+
+        // Perubahan nilai dan data pembentuk rapor.
+        if (key.contains("nilai") || key.contains("jadwal")
+                || key.contains("ampu") || key.contains("mapel")) return true;
+
+        // Perubahan data siswa/kelas memengaruhi daftar dan identitas rapor.
+        return key.contains("siswa") || key.contains("kelas");
+    }
+
+    private void refreshFromRealtime() {
+        if (!isDisplayable()) return;
+        if (busy) {
+            realtimeRefreshPending = true;
+            return;
+        }
+        realtimeRefreshPending = false;
+        if (cardPanel.isAncestorOf(nilaiTable) && selectedSiswa != null
+                && isDetailVisible()) {
+            reloadDetail();
+        } else {
+            page = Math.min(page, totalPages);
+            loadData();
+        }
+    }
+
+    private boolean isDetailVisible() {
+        return nilaiTable.isShowing();
+    }
+
+    private void processPendingRealtimeRefresh() {
+        if (!realtimeRefreshPending) return;
+        realtimeRefreshPending = false;
+        realtimeTimer.restart();
     }
 
     private JPanel createHeading() {
@@ -490,6 +542,8 @@ public class KelolaNilaiPanel extends JPanel {
             if (reloadPending) {
                 reloadPending = false;
                 loadData();
+            } else {
+                processPendingRealtimeRefresh();
             }
         });
     }
@@ -535,9 +589,11 @@ public class KelolaNilaiPanel extends JPanel {
             addObjects(ampuRecords, data[2]);
             showStudentDetail();
             statusLabel.setText("Rapor siswa berhasil diperbarui.");
+            processPendingRealtimeRefresh();
         }, error -> {
             busy = false;
             statusLabel.setText("Gagal memuat ulang rapor siswa.");
+            processPendingRealtimeRefresh();
             JOptionPane.showMessageDialog(this, error.getMessage(),
                 "Kesalahan", JOptionPane.ERROR_MESSAGE);
         });
@@ -788,10 +844,12 @@ public class KelolaNilaiPanel extends JPanel {
             busy = false;
             JOptionPane.showMessageDialog(this, "Data nilai berhasil disimpan.",
                 "Informasi", JOptionPane.INFORMATION_MESSAGE);
+            realtimeRefreshPending = false;
             reloadDetail();
         }, error -> {
             busy = false;
             statusLabel.setText("Gagal menyimpan nilai.");
+            processPendingRealtimeRefresh();
             JOptionPane.showMessageDialog(this, error.getMessage(),
                 "Kesalahan", JOptionPane.ERROR_MESSAGE);
         });
@@ -827,9 +885,11 @@ public class KelolaNilaiPanel extends JPanel {
             busy = false;
             JOptionPane.showMessageDialog(this, "Nilai berhasil dihapus.",
                 "Informasi", JOptionPane.INFORMATION_MESSAGE);
+            realtimeRefreshPending = false;
             reloadDetail();
         }, error -> {
             busy = false;
+            processPendingRealtimeRefresh();
             JOptionPane.showMessageDialog(this, error.getMessage(),
                 "Kesalahan", JOptionPane.ERROR_MESSAGE);
         });
@@ -863,6 +923,27 @@ public class KelolaNilaiPanel extends JPanel {
     private String escapeHtml(String value) {
         return value.replace("&", "&amp;").replace("<", "&lt;")
             .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;");
+    }
+
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        if (!realtimeRegistered) {
+            RealtimeClient realtime = RealtimeClient.getInstance();
+            realtime.addListener(realtimeListener);
+            realtime.start();
+            realtimeRegistered = true;
+        }
+    }
+
+    @Override
+    public void removeNotify() {
+        realtimeTimer.stop();
+        if (realtimeRegistered) {
+            RealtimeClient.getInstance().removeListener(realtimeListener);
+            realtimeRegistered = false;
+        }
+        super.removeNotify();
     }
 
     private static class SubjectOption {
